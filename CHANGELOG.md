@@ -1,32 +1,25 @@
 # Changelog
 
-All notable changes to StockThink are recorded here.
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-this project uses [Semantic Versioning](https://semver.org/).
+## Unreleased
 
-How to cut a release: `npm version patch|minor|major` then
-`git push --follow-tags` — pushing the `v*` tag publishes a GitHub Release
-(see `.github/workflows/release.yml`). Move the items below from *Unreleased*
-into the new version section as you go.
+### Game review
 
-## [Unreleased]
+- Added a playable example, PGN file input and a shortcut to the largest swing in a game. The review workspace now uses a light theme, local fonts and bundled pieces.
+- Separated the opponent’s reply from the suggested alternative. Both can be played through from the correct position. Optional AI wording appears separately.
+- Fixed custom starting move numbers, stale worker results, cross-tier cache reuse and incomplete engine iterations. Added regression positions for Scholar’s mate and the Opera Game.
+- Switched opening identification to the local book. Removed the single-game rating estimate and stopped storing new API keys in local storage.
 
-### Changed
-- Reorganized the repo into three top-level zones — `frontend/` (UI/UX),
-  `backend/` (engine + analysis logic), `self-improvement/` (docs, improve,
-  eval, test). Verified no behaviour change: build, 246 tests, eval 90.8%.
-- Cross-zone imports now use `@frontend` / `@backend` path aliases.
+### Performance
 
-### Added
-- Live UI/UX workflow: project-scoped `.mcp.json` registers the Chrome DevTools
-  MCP (primary — real screenshots, console, Lighthouse) and Playwright MCP
-  (driving + visual-regression) so the running page can be seen during design.
-- `vite-plugin-checker` dev overlay (in-page TypeScript errors) and
-  `server.host` so a browser/MCP can reach the dev server.
-- `release.yml`: pushing a `v*` tag publishes a GitHub Release.
-- This CHANGELOG.
+- Deferred the opening book and live 3D presentation. Capped full-game searches at two workers, each with 16 MiB of search hash.
+- Kept move buttons and the evaluation graph in place during navigation. Cancelled obsolete searches when switching games.
 
-### Removed
-- Archived the untracked WIP homepage design sandbox out of the repo.
+### Development
 
-[Unreleased]: https://github.com/malikahed/stockthink/compare/main...HEAD
+- Added a browser smoke test to the deployment checks. Puzzle recall history is written only when `RECORD_RECALL=1`.
+- The existing release workflow publishes a GitHub release for version tags matching `v*`.
+
+## Earlier work
+
+- Separated the interface, analysis code and test fixtures into `frontend/`, `backend/` and `self-improvement/`, respectively.
+- Added a development editor and TypeScript error overlay.

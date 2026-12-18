@@ -1,63 +1,54 @@
-# StockThink ♟️
+# StockThink
 
-**Free chess game review — entirely in your browser.** Paste a PGN, get a
-chess.com-style analysis: eval bar, move classifications (Brilliant‼ → Blunder⁇),
-accuracy scores, and commentary that explains **why** each move is good or bad.
+Review a chess game in your browser. StockThink runs Stockfish 18 Lite locally, finds the biggest change in the evaluation and shows what your opponent could have played. You can step through the alternative or move a piece to test your own idea.
 
-No server. No account. No API keys. No cost. Powered by **Stockfish 18 (NNUE)**
-running as WebAssembly on your machine.
+[**Review a game**](https://malikahed.github.io/stockthink/app.html) · [Product tour](https://malikahed.github.io/stockthink/) · [Tests and deployment](https://github.com/MalikAhed/stockthink/actions/workflows/deploy.yml)
 
-**Live: https://malikahed.github.io/stockthink/**
+![The review board after 3…Nf6 with the threat on f7 and a choice between viewing mate and exploring Qe7](docs/review.png)
 
-## How it works (V2 analysis system)
+## Try it in under a minute
 
-```
-PGN → 1. Stockfish 18 Lite WASM (fixed nodes per tier, MultiPV 3)
-    → 2. Concept annotator — deterministic board logic produces TYPED FACTS
-         (hangs piece, allows mate, fork created/allowed/missed, pins, traps,
-          sacrifices, development, king safety, pawn structure, …)
-    → 3. Classification — win%-drop ladder + Book/Forced/Brilliant/Great/Miss
-    → 4. Explanation composer — sentences rendered ONLY from the typed facts
-    → 5. UI — badges, eval bar/graph, clickable variation chips, "explain more"
-```
+Choose **Try the example game** and then **Biggest swing**. After 3…Nf6 the knight attacks White’s queen, but White can ignore the attack. The bishop on c4 protects f7, so the king cannot take the queen after 4.Qxf7#. Explore 3…Qe7 instead and the black queen can recapture on f7.
 
-Hard rules the commentary can never break (`self-improvement/docs/specs/ANALYSIS-SYSTEM-V2.md`):
+You can also paste or upload a PGN. StockThink reads the main line of the first game, including standard games with a custom starting FEN. Use the arrow keys to step through moves, F to flip the board and Escape to leave a variation.
 
-- **R1 — no eval numbers in prose.** Win% and centipawns live in the bar, the
-  graph and the chips — never in a sentence.
-- **R2 — no engine-line dumps in prose.** Lines are clickable chips you can
-  play through on the board; prose names at most a move or two, each with its
-  stated purpose.
-- **R3 — no empty-handed fallback.** When nothing concrete is known, the
-  comment says less, never pads with eval-speak.
-- **R4 — every claim machine-verified.** Sentences are slot-filled from facts
-  produced by board logic + engine lines; nothing is invented.
-- **R5 — cause before verdict.** Bad moves read as
-  *cause → consequence → what was better and why*.
+## How a move becomes an explanation
 
-## Deep review (Mode B)
+1. [Parse the game](backend/src/analysis/pgn.ts). Replay legal moves with chessops and record the positions before and after each move.
+2. [Search each position](backend/src/engine/engine.ts). Stockfish runs in one or two Web Workers with a 16 MiB hash table per worker. Search history resets between positions. When a search ends mid-iteration, the parser looks up the last exact score for the chosen move.
+3. [Check the line](backend/src/analysis/report.ts). Convert evaluations to White’s perspective, compare the mover’s chances and truncate illegal continuations. Quick mode can [recheck two disputed checks](backend/src/analysis/refine.ts) at the standard budget.
+4. [Explain the consequence](backend/src/compose/compose.ts). Board detectors and replayed lines supply facts for the text. The [walkthrough](frontend/src/ui/walkthrough.ts) starts a better alternative before the mistake and the opponent’s reply after it.
 
-The "Deep review" panel exports a per-move factsheet prompt (position, piece
-list, legal moves, verified facts, verdicts). Paste it into Claude, paste the
-JSON reply back, and every sentence is checked against a whitelist of real
-squares/pieces/moves — hallucinated analysis is rejected per-move and falls
-back to the built-in explanation. The prompt design follows the CCC paper
-(arXiv:2410.20811) and C1/Master Distillation (arXiv:2603.20510); notes in
-`self-improvement/docs/research/LAST-RESEARCH-NOTES.md`.
+The initial design drew on [Chess.com’s Game Review](https://support.chess.com/en/articles/8584089-how-does-game-review-work) and its [visual explanations](https://www.chess.com/news/view/chesscom-launches-game-review-v2). StockThink uses its own [classification rules](backend/src/analysis/classify.ts) and averages their weights for the displayed accuracy. Finite searches can miss tactics. An engine line shows one continuation and does not establish that every reply is forced.
 
-## Develop
+## Performance and privacy
 
-```
-npm install
-npm run dev                              # vite dev server
-npm test                                 # 142 tests incl. real-engine integration
-npx vitest run self-improvement/test/gate.e2e.test.ts     # quality gate: full games, zero eval-speak
-npm run build                            # production build (Pages deploys on push)
+- The [landing page](frontend/landing/README.md) uses rendered chess pieces initially. The live Three.js scene loads on request on supported displays.
+- The review screen loads the engine and opening book when analysis starts. The Stockfish WASM file is about 7.3 MB before compression. Pasted positions stay in the browser during standard review.
+- Searching a username queries Chess.com. IndexedDB caches up to 60 reports by game, search level and report version. A blocked lookup can be replaced with a PGN export.
+- Optional AI commentary is labeled separately. The API option sends game facts and a one-use key to Anthropic. Local generation requires WebGPU and a large model download. Checking move names cannot establish that a sentence is true.
+
+## Development
+
+Use Node.js 22 and npm. The browser suite uses an installed Google Chrome or a Chromium executable selected with `CHROME_BIN`.
+
+```sh
+git clone https://github.com/MalikAhed/stockthink.git
+cd stockthink
+npm ci
+npm run dev
 ```
 
-Stack: Vite 5 + TypeScript, chessops, chessground, Stockfish 18 Lite WASM
-(single-thread, 7.3 MB, committed in `frontend/public/engine/`). Project map in
-`CLAUDE.md`; docs index in `self-improvement/docs/README.md`.
+Open the dev server’s `/app.html` route. For a production preview use `npm run build`, then `npm run preview` and visit `/stockthink/app.html`. The optional landing editor’s save endpoint requires `STOCKTHINK_EDITOR=1` during development. Its video encoder uses a system FFmpeg or the `FFMPEG` environment variable.
 
-License: GPL-3.0 (Stockfish is GPL). Opening book CC0 (lichess). Badge images
-and Neo pieces © Chess.com, used for a free fan project.
+| Command | What it checks |
+| --- | --- |
+| `npm run check` | Vitest, TypeScript, production build and the [browser review flow](self-improvement/test/browser.mjs) |
+| `npm test` | Includes the [real Stockfish binary](self-improvement/test/engine.test.ts), [tactical explanations](self-improvement/test/coach-branches.test.ts), queue cancellation and cache behavior |
+| `npm run eval -- --dry` | Scores the fixed [18-position commentary sample](self-improvement/eval/positions.json) without writing results |
+
+The browser suite runs the local engine, plays a move and checks for external requests. It uses a simulated Chess.com archive so CI does not depend on a public account or network access.
+
+## Credits
+
+[GPL-3.0](LICENSE). The browser engine comes from [Stockfish.js](https://github.com/nmrugg/stockfish.js), based on [Stockfish](https://github.com/official-stockfish/Stockfish). The opening book uses [Lichess CC0 data](https://github.com/lichess-org/chess-openings). The board uses Chessground with Cburnett pieces. The original classification badge images are credited to Chess.com. StockThink is an independent project.
