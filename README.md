@@ -10,14 +10,17 @@ Review a chess game in your browser. StockThink runs Stockfish 18 Lite locally, 
 
 Choose **Try an example**. The review opens on the turning point. After 3…Nf6 the knight attacks White’s queen, but White can ignore the attack. The bishop on c4 protects f7, so the king cannot take the queen after 4.Qxf7#. Explore 3…Qe7 instead and the black queen can recapture on f7.
 
-Choose **Retry move** to find your own defense. **Deep check** searches just the current move at 500,000 nodes per position. It keeps the original game scores and graph intact, so you can compare both readings.
+Select **See mate**, step forward and choose **f7** to see the bishop’s diagonal. Use **Retry move** to try your own defense. The coach checks what happens if White tries the same capture against it.
+
+- **Practice as White** and **Practice as Black** in Key moments hide the game move, graph and evaluation. Exercises start with the largest missed chances. You can ask for a hint, try again or move on after a sound solution.
+- **Deep check** searches the decision at 500,000 nodes per position. It can check the proposed move independently and test up to three defenses to the opponent’s reply. If the suggested move loses its advantage on recheck, StockThink warns that the verdict is uncertain. The original graph and game scores stay intact.
 
 You can also paste or upload a PGN. StockThink reads the main line of the first game, including standard games with a custom starting FEN. Use the arrow keys to step through moves, F to flip the board and Escape to leave a variation.
 
 ## How a move becomes an explanation
 
 1. [Parse the game](backend/src/analysis/pgn.ts). Replay legal moves with chessops and record the positions before and after each move.
-2. [Search each position](backend/src/engine/engine.ts). Stockfish runs in one or two Web Workers with a 16 MiB hash table per worker. Search history resets between positions. When a search ends mid-iteration, the parser looks up the last exact score for the chosen move.
+2. [Search each position](backend/src/engine/engine.ts). Stockfish runs in one or two Web Workers with a 16 MiB hash table per worker. Each search starts clean. [Reversible move histories](backend/src/analysis/draw.ts) help the engine recognize repeated positions. A custom starting FEN can’t recover earlier moves. When a search ends mid-iteration, the parser looks up the last exact score for the chosen move.
 3. [Check the line](backend/src/analysis/report.ts). Convert evaluations to White’s perspective, compare the mover’s chances and truncate illegal continuations. Quick mode can [recheck two conflicting evaluations](backend/src/analysis/refine.ts) at the Standard budget.
 4. [Test the same threat](backend/src/analysis/defense.ts). If the same reply is still legal after the suggested move, try it on that board. Up to three extra positions per game get a targeted search. Label the result as a conditional line so it is clear which moves actually happened.
 5. [Explain the consequence](backend/src/compose/compose.ts). Board detectors and replayed lines supply facts for the text. The [walkthrough](frontend/src/ui/walkthrough.ts) starts a better alternative before the mistake and the opponent’s reply after it.
@@ -25,6 +28,8 @@ You can also paste or upload a PGN. StockThink reads the main line of the first 
 The initial design drew on [Chess.com’s Game Review](https://support.chess.com/en/articles/8584089-how-does-game-review-work) and its [visual explanations](https://www.chess.com/news/view/chesscom-launches-game-review-v2). StockThink uses its own [classification rules](backend/src/analysis/classify.ts) and [estimates accuracy](backend/src/analysis/winprob.ts) by combining a volatility-weighted mean with the harmonic mean of move accuracy, following the [Lichess approach](https://lichess.org/page/accuracy). Finite searches can miss tactics. An engine line shows one continuation and does not establish that every reply is forced.
 
 [How the coach works](docs/coach-research.md) includes a fork that the previous coach misdiagnosed, sources, a reproducible puzzle audit and examples where a short search can still miss the point.
+
+The [whole-game audit](docs/game-audit.md) compares two versions across four games. It includes a pawn that looked free until the recapture, a bishop guarding f7 and a queen promotion that wins a rook. The report separates legal replay from explanation quality.
 
 ## Performance and privacy
 
@@ -53,6 +58,7 @@ Open the dev server’s `/app.html` route. For a production preview use `npm run
 | `npm test` | Includes the [real Stockfish binary](self-improvement/test/engine.test.ts), [tactical explanations](self-improvement/test/coach-branches.test.ts), queue cancellation and cache behavior |
 | `npm run eval -- --dry` | Scores the fixed [18-position commentary sample](self-improvement/eval/positions.json) without writing results |
 | `npx vite-node self-improvement/eval/coach-audit.ts` | Checks Quick replies against puzzle solutions and replays each variation from its expected board |
+| `npx vite-node self-improvement/eval/game-audit.ts` | Replays four complete games and flags unsupported claims and generic wording |
 
 The browser suite runs the local engine, checks responsive layouts, retries a move, tests underpromotion and verifies that standard review makes only local requests. It uses a simulated Chess.com archive so CI does not depend on a public account or network access.
 

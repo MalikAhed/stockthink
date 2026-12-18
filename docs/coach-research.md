@@ -20,6 +20,14 @@ Chess.com documents the user experience and parts of the rating model. Those sou
 
 [Kim et al., NAACL 2025](https://aclanthology.org/2025.naacl-long.481/) study how chess concepts can guide commentary. Two later preprints suggest useful checks. [Hebbar et al.](https://arxiv.org/abs/2608.04240) evaluate individual claims separately from concept coverage and move judgment. [Press and Golubev](https://arxiv.org/abs/2610.23166) examine whether an explanation captures an idea that transfers to other positions. For review here, ask whether each sentence is true and whether it distinguishes the played move from its alternative. The audit below is a local diagnostic, independent of those studies' benchmarks.
 
+## How far a claim can go
+
+- **One line.** A legal Stockfish continuation illustrates one way a position can develop. The [whole-game audit](game-audit.md) separately checks legality, wording and examples of misleading advice. A score alone cannot establish why one move is better.
+- **Alternative defenses.** [Deep check](../backend/src/deepCheck.ts) re-evaluates the starting and played positions, then can search the suggested alternative, the same threat against that alternative and the position after the opponent’s reply. Each search uses 500,000 nodes. The last position can supply three candidate defenses. They are examples, and the review does not assume all defenses lose.
+- **Exhaustive checks.** For a reported mate in two starting with check, [the lesson builder](../backend/src/lesson.ts) tests every legal response, including underpromotions. It shows a response tree only when each defense has an immediate mating answer. In [000hf](https://lichess.org/training/000hf) both Ke8 and Kf8 allow mate. Removing Black’s queen leaves the same Kf8 line legal but Ke8 escapes. The [regression test](../self-improvement/test/history.test.ts) requires the tree to disappear.
+- **Claims and endings.** A threefold repetition or fifty-move claim can be declined. An automatic fivefold or seventy-five-move draw ends play, with mate taking precedence. See [FIDE Articles 9.2–9.6](https://handbook.fide.com/chapter/e012023). The engine can only examine the history available in the supplied game and the active variation.
+- **Practice.** A player can request a hint without seeing the proposed move. The coach plays the original threat against the user’s move and recomputes legal captures, checks and blocks. After mate, selecting a neighboring square distinguishes a friendly blocker from an attacker, including sliding attacks revealed by moving the king.
+
 ## From search to a claim
 
 1. **Find the reply.** The [search coordinator](../backend/src/analyze.ts) evaluates the position before and after the move. The principal variation is one line Stockfish expects. A reply in that line is a possibility. To say it is the only legal move, count all legal moves.
@@ -73,8 +81,8 @@ The seven old two-move comments occurred in `001XA`, `00AdI`, `004Op`, `00GiQ`, 
 
 ### A second sample
 
-Run `OFFSET=40 ROWS=8 npx vite-node self-improvement/eval/coach-audit.ts` for another 80 positions. The Quick search matched 79 first replies exactly. In [00lio](https://lichess.org/training/00lio), the reference plays Qg8# and Stockfish prefers Rg8#. The script replays both moves and checks the resulting positions for mate. Both end the game immediately. All 204 walkthroughs replayed legally.
+Run `OFFSET=40 ROWS=8 npx vite-node self-improvement/eval/coach-audit.ts` for another 80 positions. The Quick search matched 79 first replies exactly. In [00lio](https://lichess.org/training/00lio), the reference plays Qg8# and Stockfish prefers Rg8#. The script replays both moves and checks the resulting positions for mate. Both end the game immediately. All 205 walkthroughs replayed legally.
 
 We read the commentary on this slice and used it to remove unrelated positional advice from tactical explanations. For example, in [01gcG](https://lichess.org/training/01gcG), saying that f5 controls e4 was true but did not explain the lost rook. After f5 the pawn on c3 and the knight on c6 still interrupt the queen’s route to c8. This slice is now a regression sample too.
 
-The older 18-case rubric (`npm run eval -- --dry`) stayed at 72/76. Two remaining deductions involve the types of facts used to lead a comment. The Opera Game's 9...b5 could explain the attack after a speculative pawn recapture more clearly. The Blackburne example after 4.Nxe5 correctly describes the double attack on e5 and g2, but the original rubric does not include that fact type among its accepted leads.
+The older 18-case rubric (`npm run eval -- --dry`) stayed at 72/76. Two remaining deductions involve the types of facts used to lead a comment. The Opera Game's 9...b5 now explains the check through c6 if Black takes the knight, while the rubric still scores the lead fact. The Blackburne example after 4.Nxe5 correctly describes the double attack on e5 and g2, but the original rubric does not include that fact type among its accepted leads.
