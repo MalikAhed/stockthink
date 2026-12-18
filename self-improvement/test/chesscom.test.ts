@@ -4,10 +4,11 @@
  * and failure isolation. No network, no engine: fetchers stay thin and the
  * queue takes an injected analyzer.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AnnotatedReport } from '@backend/analyze';
 import {
   archiveLabel,
+  fetchPlayer,
   dateLabel,
   moveCount,
   normalizeGames,
@@ -298,4 +299,13 @@ describe('AnalysisQueue', () => {
     await tick();
     expect(q.snapshot().states.get('ok')).toBe('done');
   });
+});
+
+it('offers a local PGN fallback when the archive rejects a request', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 403 })));
+  try {
+    await expect(fetchPlayer('test')).rejects.toThrow(/paste or upload a PGN/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -52,17 +52,25 @@ export interface CcGame {
 export class CcApiError extends Error {}
 
 async function getJson(url: string, notFound: string): Promise<unknown> {
-  let res: Response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
-    res = await fetch(url);
-  } catch {
-    throw new CcApiError('Could not reach chess.com — check your connection.');
+    const res = await fetch(url, { signal: controller.signal });
+    if (res.status === 404) throw new CcApiError(notFound);
+    if (res.status === 403)
+      throw new CcApiError('Chess.com blocked this lookup. You can still paste or upload a PGN.');
+    if (res.status === 429)
+      throw new CcApiError('Chess.com is limiting requests. Wait a moment or paste a PGN.');
+    if (!res.ok) throw new CcApiError(`Chess.com returned an error (${res.status}).`);
+    return await res.json();
+  } catch (err) {
+    if (err instanceof CcApiError) throw err;
+    if (controller.signal.aborted)
+      throw new CcApiError('Chess.com took too long to respond. Retry or paste a PGN.');
+    throw new CcApiError('Could not load data from Chess.com. Check your connection or paste a PGN.');
+  } finally {
+    clearTimeout(timeout);
   }
-  if (res.status === 404) throw new CcApiError(notFound);
-  if (res.status === 429)
-    throw new CcApiError('chess.com is rate-limiting requests — wait a moment and retry.');
-  if (!res.ok) throw new CcApiError(`chess.com returned an error (${res.status}).`);
-  return res.json();
 }
 
 export async function fetchPlayer(username: string): Promise<CcPlayer> {
@@ -124,6 +132,10 @@ export function normalizeGames(raw: unknown[]): MonthGames {
   const games: CcGame[] = [];
   let hidden = 0;
   for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') {
+      hidden++;
+      continue;
+    }
     const g = entry as Record<string, unknown>;
     const side = (s: unknown): CcSide | null => {
       const o = s as Record<string, unknown> | undefined;
