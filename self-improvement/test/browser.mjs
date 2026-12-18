@@ -23,7 +23,20 @@ try {
   const checkWidths = async () => {
     for (const [width, height] of [[320, 575], [360, 640], [390, 844], [667, 375], [1024, 768], [1366, 768]]) {
       await page.setViewportSize({ width, height });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      // Check the transition as well as the rounded size Chessground
+      // computes in its ResizeObserver callback.
+      const sizes = await page.evaluate(async () => {
+        const initial = document.documentElement.scrollWidth;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const board = document.querySelector('.screen:not(.hidden) .board');
+        const bounds = board.querySelector('cg-board').getBoundingClientRect();
+        return { initial, settled: document.documentElement.scrollWidth,
+          available: board.clientWidth, board: bounds.width, height: bounds.height };
+      });
+      assert.equal(sizes.initial, width);
+      assert.equal(sizes.settled, width);
+      assert.ok(sizes.board <= sizes.available + 1 && sizes.board >= sizes.available - 8, JSON.stringify(sizes));
+      assert.ok(Math.abs(sizes.board - sizes.height) < 1, JSON.stringify(sizes));
     }
   };
   await page.goto(new URL('app.html', url).href);

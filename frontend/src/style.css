@@ -114,7 +114,11 @@ dialog dd { text-align: right; font-weight: 600; }
 /* Local board theme */
 .board { width: 100%; aspect-ratio: 1; border-radius: 14px; box-shadow: var(--shadow), 0 0 0 1px #0001; }
 cg-board { border-radius: inherit; background: conic-gradient(var(--board-dark) 25%, var(--board-light) 0 50%, var(--board-dark) 0 75%, var(--board-light) 0) 0 0 / 25% 25%; }
-cg-container { border-radius: inherit; }
+/* Chessground writes rounded pixel dimensions after its ResizeObserver
+   runs. Constrain the old dimensions during a portrait rotation too. */
+.board cg-container { border-radius: inherit; max-width: 100%; max-height: 100%; }
+/* The pieces also carry pixel translations until the same resize callback. */
+.board cg-board:not(:has(piece.dragging)) { overflow: clip; }
 cg-board square.last-move { background: #f8ce625e; }
 cg-board square.selected { background: #557ab670; }
 cg-board square.check { background: radial-gradient(#ff7c70, transparent 74%); }
