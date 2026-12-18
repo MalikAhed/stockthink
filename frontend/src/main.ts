@@ -4,19 +4,20 @@
 import 'chessground/assets/chessground.base.css';
 import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
+import { isSet, setupSettings, selectPanel, setupPanels, renderMoments, markMoment } from './ui/workspace';
 import { setupExample } from './ui/example';
 
 import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { DrawShape } from 'chessground/draw';
 import type { Key } from 'chessground/types';
-import { Chess, normalizeMove } from 'chessops/chess';
+import { Chess } from 'chessops/chess';
 import { chessgroundDests } from 'chessops/compat';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
-import { parseSquare, parseUci } from 'chessops/util';
-import type { AnnotatedMove, AnnotatedReport, Tier } from '@backend/analyze';
+import { parseUci } from 'chessops/util';
+import { analyzeGame, type AnnotatedMove, type AnnotatedReport, type Tier } from '@backend/analyze';
 import { winPercent } from '@backend/analysis/winprob';
 import type { CcGame } from '@backend/chesscom/api';
 import { analysisQueue, type QueueJob } from '@backend/chesscom/queue';
@@ -33,12 +34,55 @@ import { attachPreviews } from './ui/santag';
 import { renderGraph } from './ui/graph';
 import { renderMoveList } from './ui/movelist';
 import { renderSummary } from './ui/summary';
+import { resolveBoardMove } from './ui/promotion';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string): T =>
   document.querySelector(sel) as T;
 
 /* ------------------------------------------------------------ state --- */
 let report: AnnotatedReport | null = null;
+let retryPly: number | null = null;
+let turningPly = 0;
+// Deeper readings are local comparisons. Never mix search budgets in the
+// game graph, grades, aggregate accuracy, or the shared archive cache.
+const comparisons = new WeakMap<AnnotatedMove, AnnotatedMove>();
+let comparison: AnnotatedMove | undefined;
+let checking: AbortController | undefined;
+function endCheck(): void {
+  checking?.abort();
+  checking = undefined;
+  comparison = undefined;
+}
+
+async function recheck(): Promise<void> {
+  const original = report?.moves[ply - 1];
+  if (!original || exploreLine.length || exploreThinking || retryPly !== null) return;
+  if (comparison || checking) {
+    endCheck();
+    return render();
+  }
+  comparison = comparisons.get(original);
+  if (comparison) return render();
+  const job = new AbortController();
+  checking = job;
+  $('#deeper').textContent = 'Cancel check';
+  const prefix = original.moveNumber + (original.color === 'white' ? '.' : '...');
+  try {
+    const result = await analyzeGame(`[FEN "${original.fenBefore}"]\n\n${prefix} ${original.san}`, 'deep', () => {}, job.signal);
+    if (job.signal.aborted) return;
+    const checked = result.moves[0];
+    if (checked.fenAfter !== original.fenAfter) throw new Error('Position changed');
+    comparison = { ...checked, ply: original.ply };
+    comparisons.set(original, comparison);
+    checking = undefined;
+    render();
+  } catch {
+    if (job.signal.aborted) return;
+    endCheck();
+    $('#deeper').textContent = 'Retry deep check';
+  }
+}
+
 let ply = 0; // 0 = initial position, n = after move n
 let board: Api | null = null;
 let orientation: 'white' | 'black' = 'white';
@@ -75,6 +119,7 @@ function show(name: keyof typeof screens): void {
     analysisQueue.cancel(foregroundJobId);
     foregroundJobId = null;
   }
+  document.body.dataset.screen = name;
   if (name !== 'review') {
     clearPreview();
     exitExplore();
@@ -215,15 +260,15 @@ function initReview(): void {
   });
   board = Chessground($('#board'), {
     fen: r.initialFen,
-    coordinates: true,
-    animation: { enabled: !matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 150 },
+    coordinates: isSet('coords'),
+    animation: { enabled: isSet('animate'), duration: 150 },
     movable: { free: false, color: undefined, events: { after: onUserMove } },
     draggable: { enabled: true },
     selectable: { enabled: true },
     drawable: {
       enabled: false, visible: true,
       brushes: {
-        green: { key: 'best', color: '#28374c', opacity: 0.82, lineWidth: 10 },
+        green: { key: 'best', color: '#176749', opacity: 0.82, lineWidth: 10 },
         yellow: { key: 'reply', color: '#ba452c', opacity: 0.86, lineWidth: 10 },
         red: { key: 'red', color: '#ae272c', opacity: 0.85, lineWidth: 10 },
         blue: { key: 'blue', color: '#486ebc', opacity: 0.85, lineWidth: 10 },
@@ -231,11 +276,14 @@ function initReview(): void {
     },
   });
   renderSummary($('#summary'), r);
+  selectPanel('moves');
+  renderMoments(r.moves, seek);
+  $('#moments').scrollTop = $('#stats').scrollTop = 0;
   const swing = r.moves.reduce((a, b) => b.winDrop > a.winDrop ? b : a);
-  const jump = $('#turning-point');
-  jump.classList.toggle('hidden', swing.winDrop < 5);
-  jump.textContent = `Biggest swing · ${swing.moveNumber}${swing.color === 'white' ? '.' : '…'} ${swing.san} →`;
-  jump.onclick = () => seek(swing.ply);
+  turningPly = swing.winDrop >= 5 ? swing.ply : 0;
+  ply = turningPly || 1;
+  $('#turning-point').textContent = 'Turning point →';
+  $('#turning-point').onclick = () => seek(turningPly);
   render();
 }
 
@@ -245,6 +293,7 @@ function initReview(): void {
 function shownFen(): string {
   const r = report!;
   if (exploreLine.length) return exploreLine[exploreLine.length - 1].fenAfter;
+  if (retryPly !== null) return r.moves[retryPly - 1].fenBefore;
   return ply > 0 ? r.moves[ply - 1].fenAfter : r.initialFen;
 }
 
@@ -283,28 +332,33 @@ function showTrialFailure(): void {
 }
 
 /** User dropped a piece: run the move through the normal analysis pipeline. */
-function onUserMove(orig: Key, dest: Key): void {
-  if (!report || exploreThinking) return;
-  if (spotlight) return onSpotlightMove(orig, dest);
-  const fenBefore = shownFen();
+async function onUserMove(orig: Key, dest: Key): Promise<void> {
+  if (!report || !board || exploreThinking || spotlight?.thinking) return;
+  const view = spotlight;
+  if (checking) {
+    endCheck();
+    $('#deeper').textContent = 'Deep check';
+  }
+  const fenBefore = view ? spotlightFen() : shownFen();
   const pos = Chess.fromSetup(parseFen(fenBefore).unwrap()).unwrap();
-  const from = parseSquare(orig);
-  const to = parseSquare(dest);
-  if (from === undefined || to === undefined) return render();
-  let move: NormalMove = { from, to };
-  if (pos.board.get(from)?.role === 'pawn' && (to >= 56 || to < 8))
-    move = { ...move, promotion: 'queen' }; // auto-queen
-  move = normalizeMove(pos, move) as NormalMove;
-  if (!pos.isLegal(move)) return render();
+  const token = ++liveToken;
+  const move = await resolveBoardMove(pos, orig, dest);
+  // A promotion can outlive the position that requested it. Chessground
+  // has already moved the pawn, so redraw the original FEN on cancellation.
+  if (token !== liveToken || view !== spotlight || !report || !board ||
+      fenBefore !== (view ? spotlightFen() : shownFen())) return;
+  if (!move) return view ? renderSpotView() : renderBoardOnly();
+  if (view) return onSpotlightMove(pos, fenBefore, move, token);
+  endCheck();
 
   const san = makeSan(pos, move);
-  const token = ++liveToken;
   exploreThinking = true;
+  $('.lesson-nav').classList.add('hidden');
   showTrialMove(pos, move);
   renderCoachThinking($('#coach'), san);
 
   seedFromReport(fenBefore);
-  const plyIndex = ply + exploreLine.length + 1;
+  const plyIndex = (retryPly ?? ply + 1) + exploreLine.length;
   void liveMoveReport(fenBefore, move, plyIndex)
     .then(m => {
       if (token !== liveToken) return; // user navigated away meanwhile
@@ -321,6 +375,8 @@ function onUserMove(orig: Key, dest: Key): void {
 }
 
 function exitExplore(): void {
+  endCheck();
+  retryPly = null;
   liveToken++;
   exploreLine = [];
   exploreThinking = false;
@@ -340,10 +396,11 @@ function displaySquares(m: AnnotatedMove): [Key, Key] {
 /** Chip click → enter focus mode and walk the line at the user's pace. */
 function enterSpotlight(chip: VariationChip): void {
   if (!board || !report) return;
+  if (checking) endCheck();
   const m = exploreLine.length
     ? exploreLine[exploreLine.length - 1]
     : ply > 0
-      ? report.moves[ply - 1]
+      ? comparison ?? report.moves[ply - 1]
       : null;
   const fine = m
     ? !['inaccuracy', 'mistake', 'blunder', 'miss'].includes(m.classification)
@@ -353,16 +410,17 @@ function enterSpotlight(chip: VariationChip): void {
   spotlight = {
     steps,
     i: 0,
-    title:
-      chip.kind === 'best'
-        ? `The best move was ${chip.sanPv[0] ?? ''}`
-        : `Why ${m?.san ?? 'that move'} falls short`,
+    title: chip.testReply ? `How ${chip.sanPv[0]} answers ${chip.sanPv[1]}`
+      : chip.kind === 'best'
+        ? m?.wasBest ? 'One possible continuation' : `Explore ${chip.sanPv[0]}`
+        : `The reply to ${m?.san ?? 'that move'}`,
     kind: chip.kind,
     chip,
     tryLine: [],
     thinking: false,
   };
   document.body.classList.add('focus-mode');
+  $('.sidebar').scrollTop = 0;
   renderSpotlight();
 }
 
@@ -391,7 +449,7 @@ function renderSpotlight(): void {
     },
   });
   board.setAutoShapes(
-    step.arrow ? [{ orig: step.arrow.orig as Key, dest: step.arrow.dest as Key, brush: step.arrow.brush }] : [],
+    isSet('hints') && step.arrow ? [{ orig: step.arrow.orig as Key, dest: step.arrow.dest as Key, brush: step.arrow.brush }] : [],
   );
   if (chip.eval) setEvalBar(chip.eval, winPercent(chip.eval));
   renderPlayerBars();
@@ -413,25 +471,13 @@ function spotlightFen(): string {
 }
 
 /** A piece moved inside the Spotlight → rate it live, switch to try mode. */
-function onSpotlightMove(orig: Key, dest: Key): void {
+function onSpotlightMove(pos: Chess, fenBefore: string, move: NormalMove, token: number): void {
   if (!board || !spotlight || spotlight.thinking) return;
-  const fenBefore = spotlightFen();
-  const pos = Chess.fromSetup(parseFen(fenBefore).unwrap()).unwrap();
-  const from = parseSquare(orig);
-  const to = parseSquare(dest);
-  if (from === undefined || to === undefined) return renderSpotView();
-  let move: NormalMove = { from, to };
-  if (pos.board.get(from)?.role === 'pawn' && (to >= 56 || to < 8))
-    move = { ...move, promotion: 'queen' };
-  move = normalizeMove(pos, move) as NormalMove;
-  if (!pos.isLegal(move)) return renderSpotView();
-
   const san = makeSan(pos, move);
-  const token = ++liveToken;
   spotlight.thinking = true;
   showTrialMove(pos, move);
   renderTryCard($('#coach'), null, san, { undo: () => {}, back: backToLine });
-  const plyIndex = ply + exploreLine.length + spotlight.i + spotlight.tryLine.length + (spotlight.kind === 'best' ? 0 : 1);
+  const plyIndex = (retryPly !== null ? retryPly - 1 : ply) + exploreLine.length + spotlight.i + spotlight.tryLine.length + (spotlight.kind === 'best' ? 0 : 1);
   void liveMoveReport(fenBefore, move, plyIndex)
     .then(m => {
       if (!spotlight || token !== liveToken) return;
@@ -544,19 +590,19 @@ function exitSpotlight(): void {
 function renderBoardOnly(): void {
   const r = report!;
   if (!r.moves.length || !board) return;
-  const live = exploreLine.length > 0;
-  const m = live ? exploreLine[exploreLine.length - 1] : ply > 0 ? r.moves[ply - 1] : null;
+  const activePly = retryPly === null ? ply : retryPly - 1;
+  const m = exploreLine.at(-1) ?? comparison ?? r.moves[activePly - 1] ?? null;
 
   // Show threats from the position currently on screen.
   const shapes: DrawShape[] = [];
   let lastMove: Key[] | undefined;
-  if (m) {
+  if (m && (retryPly === null || exploreLine.length > 0)) {
     const [from, to] = displaySquares(m);
     lastMove = [from, to];
     // A best-move arrow belongs on the pre-move board in the walkthrough.
     // On the actual board show only the opponent's legal reply.
     const reply = m.replyLine?.uciPv[0];
-    if (m.winDrop >= 5 && reply && !m.wasBest) {
+    if (isSet('hints') && m.winDrop >= 5 && reply && !m.wasBest) {
       const san = m.replyLine!.sanPv[0];
       const dest = san.startsWith('O-O')
         ? (san.startsWith('O-O-O') ? 'c' : 'g') + reply[1]
@@ -586,6 +632,7 @@ function renderBoardOnly(): void {
 
 function render(): void {
   clearPreview();
+  if (exploreThinking) return;
   const r = report!;
   if (!r.moves.length || !board) return;
   if (spotlight) {
@@ -594,18 +641,43 @@ function render(): void {
     document.body.classList.remove('focus-mode');
   }
   const live = exploreLine.length > 0;
-  const m = live ? exploreLine[exploreLine.length - 1] : ply > 0 ? r.moves[ply - 1] : null;
+  const m = live ? exploreLine[exploreLine.length - 1] : ply > 0 ? comparison ?? r.moves[ply - 1] : null;
   renderBoardOnly();
 
-  // panels (move list & graph stay anchored to the game while exploring)
-  renderCoach(
+  const retrying = retryPly !== null && !live;
+  const move = r.moves[ply - 1];
+  const coach = $('#coach');
+  coach.dataset.grade = retrying ? 'retry' : m?.classification ?? 'start';
+  $('#retry').classList.toggle('hidden', !move || live || retrying || m?.wasBest || m?.classification === 'forced');
+  $('#deeper').classList.toggle('hidden', !move || live || retrying || move.san.endsWith('#'));
+  $('#deeper').textContent = checking ? 'Cancel check' : comparison ? 'Original review' : 'Deep check';
+  const atTurn = turningPly === ply && !!ply;
+  $('#turning-point').classList.toggle('hidden', !turningPly || atTurn || live || retrying);
+  $('#review-context').textContent = live ? 'Analysis line' : retrying ? 'Practice'
+    : atTurn ? 'Turning point' : move ? `Move ${move.moveNumber}` : 'Start';
+  $('#position-count').textContent = `${retryPly && !live ? ply - 1 : ply} / ${r.moves.length}`;
+  $<HTMLButtonElement>('#btn-prev').disabled = ply === 0 && !live && !exploreThinking;
+  $<HTMLButtonElement>('#btn-next').disabled = ply === r.moves.length && !live && !retrying;
+  if (retrying) {
+    const color = move.color === 'white' ? 'White' : 'Black';
+    coach.innerHTML = `<div class="bubble"><div class="verdict-row">${color} to move</div>
+      <div class="commentary-text">Find an alternative to ${move.san}. Move a piece to test your idea.</div>
+      <button id="live-back">Return to game</button></div>`;
+  } else renderCoach(
     $('#coach'),
     r,
     m,
     enterSpotlight,
-    m && !live ? (aiComments.get(m.ply) ?? null) : null,
+    m && !live && !comparison ? (aiComments.get(m.ply) ?? null) : null,
     live,
   );
+  if (comparison) {
+    const note = document.createElement('small');
+    note.className = 'comparison';
+    note.textContent = 'Deep check · 500,000 nodes per position. Game scores unchanged.';
+    coach.querySelector('.bubble')!.prepend(note);
+  }
+  $('.lesson-nav').classList.toggle('hidden', !$('.lesson-nav button:not(.hidden)'));
   $('#coach')
     .querySelector('#live-back')
     ?.addEventListener('click', () => {
@@ -613,6 +685,7 @@ function render(): void {
       render();
     });
   attachPreviews($('#coach'), startPreview, endPreview);
+  markMoment(ply);
   renderGraph($('#graph'), r.moves, ply, seek);
   renderMoveList($('#moves'), r.moves, ply, seek);
   renderPlayerBars();
@@ -622,14 +695,15 @@ function renderPlayerBars(): void {
   const r = report!;
   const h = r.headers;
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const strip = (name: string, elo: string | undefined): string =>
-    `<div class="player-avatar">${esc(name.charAt(0).toUpperCase() || '?')}</div>
+  const strip = (color: 'white' | 'black', name: string, elo: string | undefined): string =>
+    `<div class="player-avatar ${color}" aria-label="${color}"></div>
      <div class="player-info">
        <span class="player-name">${esc(name)}</span>
-       <span class="elo">${elo ? `(${esc(elo)})` : ''}</span>
-     </div>`;
-  const white = strip(h.White && h.White !== '?' ? h.White : 'White', h.WhiteElo);
-  const black = strip(h.Black && h.Black !== '?' ? h.Black : 'Black', h.BlackElo);
+       <span class="elo">${elo && elo !== '?' ? `(${esc(elo)})` : ''}</span>
+     </div>
+     <span class="accuracy" title="Game accuracy">${r.moves[0]?.color === color || r.moves.length > 1 ? r.players[color].accuracy.toFixed(1) + '%' : ''}</span>`;
+  const white = strip('white', h.White && h.White !== '?' ? h.White : 'White', h.WhiteElo);
+  const black = strip('black', h.Black && h.Black !== '?' ? h.Black : 'Black', h.BlackElo);
   const top = $('#player-top');
   const bottom = $('#player-bottom');
   top.innerHTML = orientation === 'white' ? black : white;
@@ -642,6 +716,7 @@ function renderPlayerBars(): void {
 
 function seek(p: number): void {
   if (!report) return;
+  $('.sidebar').scrollTop = 0;
   exitExplore();
   ply = Math.max(0, Math.min(report.moves.length, p));
   render();
@@ -656,11 +731,14 @@ function setTab(tab: 'pgn' | 'cc'): void {
   $('#tab-cc').classList.toggle('hidden', tab !== 'cc');
   $('#tab-btn-pgn').classList.toggle('active', tab === 'pgn');
   $('#tab-btn-cc').classList.toggle('active', tab === 'cc');
+  $('#tab-btn-pgn').tabIndex = tab === 'pgn' ? 0 : -1;
+  $('#tab-btn-cc').tabIndex = tab === 'cc' ? 0 : -1;
   $('#tab-btn-pgn').setAttribute('aria-selected', String(tab === 'pgn'));
   $('#tab-btn-cc').setAttribute('aria-selected', String(tab === 'cc'));
 }
 $('.input-tabs').addEventListener('keydown', event => {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
   const tab = $('#tab-pgn').classList.contains('hidden') ? 'pgn' : 'cc';
   setTab(tab);
   $(`#tab-btn-${tab}`).focus();
@@ -674,24 +752,67 @@ $('#nav-review').addEventListener('click', () => {
   show('review');
   render();
 });
-setupExample(pgn => void startAnalysis(pgn));
+const previewBoard = setupExample(pgn => void startAnalysis(pgn));
+setupSettings(() => {
+  const options = { coordinates: isSet('coords'), animation: { enabled: isSet('animate'), duration: 150 } };
+  previewBoard.set(options);
+  previewBoard.redrawAll();
+  if (board && report) {
+    board.set(options);
+    board.redrawAll();
+    if (!exploreThinking && !spotlight?.thinking && screens.review().offsetWidth) {
+      if (spotlight) renderSpotView();
+      else renderBoardOnly();
+    }
+  }
+});
+setupPanels(() => {
+  if (!report) return;
+  renderMoveList($('#moves'), report.moves, ply, seek);
+  markMoment(ply);
+});
+$('#deeper').onclick = recheck;
+$('#retry').onclick = () => {
+  if (!report || !ply) return;
+  exitExplore();
+  retryPly = ply;
+  render();
+};
+
 const fileInput = $<HTMLInputElement>('#pgn-file');
 $('#choose-file').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
   fileInput.value = '';
+  if (file) void importFile(file);
+});
+const dropZone = $('#tab-pgn');
+dropZone.ondragover = event => {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  dropZone.classList.add('dragging');
+};
+dropZone.ondragleave = () => dropZone.classList.remove('dragging');
+dropZone.ondrop = event => {
+  dropZone.classList.remove('dragging');
+  const file = event.dataTransfer?.files[0];
   if (!file) return;
+  event.preventDefault();
+  void importFile(file);
+};
+async function importFile(file: File) {
   const field = $<HTMLTextAreaElement>('#pgn-input');
   const err = $('#input-error');
   try {
     if (file.size > 1_000_000) throw new Error('Choose a single game under 1 MB.');
     field.value = await file.text();
+    field.dispatchEvent(new Event('input'));
     err.classList.add('hidden');
   } catch (error) {
     err.textContent = error instanceof Error ? error.message : 'Could not read this file.';
     err.classList.remove('hidden');
   }
-});
+}
 
 initChesscomTab($('#tab-cc'), {
   review: game => void reviewCcGame(game),
@@ -722,29 +843,28 @@ analysisQueue.subscribe(snap => {
 
 $('#analyze-btn').addEventListener('click', () => void startAnalysis());
 $('#btn-start').addEventListener('click', () => seek(0));
-$('#btn-prev').addEventListener('click', () => seek(ply - 1));
+$('#btn-prev').addEventListener('click', () => {
+  if (!exploreLine.length && !exploreThinking && retryPly === null) return seek(ply - 1);
+  liveToken++;
+  if (!exploreThinking) {
+    if (exploreLine.length) exploreLine.pop();
+    else exitExplore();
+  }
+  exploreThinking = false;
+  render();
+});
 $('#btn-next').addEventListener('click', () => seek(ply + 1));
 $('#btn-end').addEventListener('click', () => seek(report?.moves.length ?? 0));
 $('#btn-flip').addEventListener('click', () => {
+  if (exploreThinking) return;
   orientation = orientation === 'white' ? 'black' : 'white';
   render();
-});
-$('#btn-new').addEventListener('click', () => {
-  board?.destroy();
-  board = null;
-  report = null;
-  spotlight = null;
-  document.body.classList.remove('focus-mode');
-  exitExplore();
-  disposeLive();
-  $('#nav-review').classList.add('hidden');
-  show('input');
 });
 
 show('input');
 
 document.addEventListener('keydown', e => {
-  if (!report || screens.review().classList.contains('hidden')) return;
+  if (!report || screens.review().classList.contains('hidden') || document.querySelector('dialog[open]')) return;
   if (e.target instanceof HTMLElement && e.target.matches('textarea, input, select, [contenteditable]')) return;
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
@@ -769,14 +889,12 @@ document.addEventListener('keydown', e => {
     return;
   }
   switch (e.key) {
+    case 'Escape':
+      if (comparison || checking) { endCheck(); render(); }
+      else if (retryPly !== null || exploreLine.length || exploreThinking) seek(ply);
+      break;
     case 'ArrowLeft':
-      if (exploreLine.length) {
-        // step back through the explored line before leaving it
-        liveToken++;
-        exploreThinking = false;
-        exploreLine.pop();
-        render();
-      } else seek(ply - 1);
+      $('#btn-prev').click();
       break;
     case 'ArrowRight':
       seek(ply + 1);
@@ -788,8 +906,7 @@ document.addEventListener('keydown', e => {
       seek(report.moves.length);
       break;
     case 'f':
-      orientation = orientation === 'white' ? 'black' : 'white';
-      render();
+      $('#btn-flip').click();
       break;
   }
 });

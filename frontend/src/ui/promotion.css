@@ -1,0 +1,25 @@
+#promotion-dialog { text-align: center; padding: clamp(14px, 4vw, 24px); }
+#promotion-dialog .promotion-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 18px 0 12px;
+}
+.promotion-options button {
+  flex-direction: column;
+  padding: 10px 2px;
+  font-size: 13px;
+  background: var(--soft);
+}
+.promotion-options button:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--pine);
+  background: color-mix(in srgb, var(--board-dark) 24%, white);
+}
+.promotion-options.cg-wrap piece {
+  position: static;
+  display: block;
+  width: min(100%, 52px);
+  height: auto;
+  aspect-ratio: 1;
+}
+#promotion-dialog > button { border: 0; color: var(--muted); }

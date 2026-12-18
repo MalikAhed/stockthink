@@ -157,7 +157,7 @@ function render(): void {
     <form id="cc-form" class="cc-search">
       <div class="cc-search-box">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-        <input id="cc-user" aria-label="Chess.com username" type="text" placeholder="chess.com username" autocomplete="off"
+        <input id="cc-user" aria-label="Chess.com username" type="text" placeholder="Username" autocomplete="off"
                spellcheck="false" value="${esc(lastSearch)}" ${busy === 'player' ? 'disabled' : ''}>
       </div>
       <button type="submit" class="primary" ${busy === 'player' ? 'disabled' : ''}>
@@ -165,7 +165,7 @@ function render(): void {
       </button>
     </form>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    ${player ? playerCardHtml() : busy !== 'player' && !error ? `<p class="hint cc-blurb">Search public games by username. This sends the lookup to Chess.com.</p>` : ''}
+    ${player ? playerCardHtml() : busy !== 'player' && !error ? `<p class="hint cc-blurb">Looks up public games on Chess.com.</p>` : ''}
     ${player ? gamesHtml() : ''}`;
 
   $('#cc-form')?.addEventListener('submit', e => {
@@ -263,7 +263,7 @@ function gamesHtml(): string {
     <div id="cc-selbar" class="cc-selbar hidden">
       <span id="cc-sel-count"></span>
       <button id="cc-analyze-sel" class="primary"></button>
-      <span class="cc-selbar-hint">runs in the background — open any game while the rest finish</span>
+      <span class="cc-selbar-hint">You can open a game while the others finish.</span>
     </div>`;
 }
 
@@ -272,17 +272,17 @@ function rowHtml(g: CcGame): string {
   const side = userSide(g, u);
   const outcome = userOutcome(g, u);
   const playerSpan = (s: 'white' | 'black'): string =>
-    `<span class="cc-dot ${s}"></span><span class="cc-name ${s === side ? 'me' : ''}">${esc(g[s].username)}</span><span class="cc-elo">(${g[s].rating})</span>`;
+    `<span class="cc-side"><span class="cc-dot ${s}"></span><span class="cc-name ${s === side ? 'me' : ''}">${esc(g[s].username)}</span><span class="cc-elo">${g[s].rating ? `(${g[s].rating})` : ''}</span></span>`;
   const acc = g.accuracies?.[side];
   return `
     <div class="cc-row" tabindex="0" data-uuid="${esc(g.uuid)}" title="Open game review">
       <label class="cc-check"><input type="checkbox" aria-label="Select game" ${selected.has(g.uuid) ? 'checked' : ''}><span></span></label>
       ${tcIcon(g.timeClass)}
       <div class="cc-game">
-        <div class="cc-players">${playerSpan('white')}<span class="cc-vs">vs</span>${playerSpan('black')}</div>
+        <div class="cc-players">${playerSpan('white')}${playerSpan('black')}</div>
         <div class="cc-meta">${dateLabel(g.endTime)} · ${g.moveCount} moves · ${resultLabel(g)}${g.rated ? '' : ' · unrated'}${acc !== undefined ? ` · ${acc.toFixed(0)}% acc` : ''}</div>
       </div>
-      <span class="cc-res ${outcome}">${outcome === 'win' ? '+' : outcome === 'loss' ? '−' : '='}</span>
+      <span class="cc-res ${outcome}" aria-label="${outcome}">${outcome === 'win' ? '+' : outcome === 'loss' ? '−' : '='}</span>
       <span class="cc-status"></span>
       <svg class="cc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9.5 6 6 6-6 6"/></svg>
     </div>`;

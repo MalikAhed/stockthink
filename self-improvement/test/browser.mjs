@@ -21,7 +21,7 @@ try {
       errors.push(`Unexpected remote request: ${req.url()}`);
   });
   const checkWidths = async () => {
-    for (const [width, height] of [[360, 640], [390, 844], [667, 375], [1024, 768], [1366, 768]]) {
+    for (const [width, height] of [[320, 575], [360, 640], [390, 844], [667, 375], [1024, 768], [1366, 768]]) {
       await page.setViewportSize({ width, height });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
@@ -29,20 +29,53 @@ try {
   await page.goto(new URL('app.html', url).href);
   await page.waitForSelector('#sample-board cg-board');
   await checkWidths();
+  await page.click('#show-settings');
+  await page.click('input[value="slate"]');
+  await page.click('#coords');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.waitForSelector('body[data-theme="slate"] #sample-board cg-board');
+  assert.equal(await page.locator('#sample-board coords').count(), 0);
+  await page.click('#show-settings');
+  await page.click('#coords');
+  await page.click('input[value="sage"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sample-board coords');
   await page.click('#sample-next');
   assert.match(await page.innerText('#sample-state'), /Qxf7#/);
   await page.click('#analyze-btn');
   assert.equal(await page.isVisible('#input-error'), true);
 
   await page.fill('#pgn-input', '1. f3 e5 2. g4 Qh4#');
+  await page.waitForFunction(() => document.querySelector('#preview-tag').textContent === 'Preview');
+  assert.match(await page.innerText('#sample-state'), /Qh4#/);
   await page.selectOption('#tier', 'deep');
   await page.click('#analyze-btn');
   await page.click('#progress-cancel');
   await page.selectOption('#tier', 'fast');
   await page.click('#sample-review');
   await page.waitForSelector('#board cg-board', { timeout: 60000 });
-  await page.click('#turning-point');
+  assert.match(await page.innerText('#coach .reason'), /bishop on c4/i);
+  assert.match(await page.innerText('#coach .alternative'), /Qe7/);
+  // Cancel an in-flight check, then repeat it without leaving the review.
+  await page.click('#deeper');
+  assert.equal(await page.innerText('#deeper'), 'Cancel check');
+  await page.click('#deeper');
+  await page.click('#deeper');
+  await page.waitForSelector('.comparison', { timeout: 60000 });
+  assert.match(await page.innerText('#coach .reason'), /Qxf7#/);
+  await page.click('#deeper');
+  await page.click('[aria-controls="moments"]');
+  await page.click('#moments button:last-child');
   assert.match(await page.innerText('#coach'), /Qxf7#/);
+  await page.click('#turning-point');
+  await page.click('[aria-controls="stats"]');
+  assert.match(await page.innerText('#stats'), /Accuracy/);
+  await page.click('[aria-controls="moves"]');
+  await page.click('.var-chip:has-text("Test")');
+  await page.keyboard.press('ArrowRight');
+  assert.match(await page.innerText('#coach'), /Qe7/);
+  await page.keyboard.press('Escape');
   await checkWidths();
   await page.click('.cta-refutation');
   await page.keyboard.press('ArrowRight');
@@ -57,14 +90,38 @@ try {
   await page.waitForSelector('#live-back');
   assert.match(await page.innerText('#coach'), /Qxf7#/);
   await page.click('#live-back');
+  await page.click('#retry');
+  assert.match(await page.innerText('#coach'), /Black to move/);
+  for (const [file, rank] of [[3, 0], [4, 1]]) {
+    await board.click({ position: { x: (file + .5) * rect.width / 8, y: (rank + .5) * rect.height / 8 } });
+  }
+  await page.waitForSelector('.live-tag');
+  assert.match(await page.innerText('#coach .verdict-row'), /Qe7/);
+  await page.click('#live-back');
   await page.click('#btn-flip');
   await page.waitForSelector('#board.orientation-black');
   await page.click('#nav-input');
   await page.click('#analyze-btn');
   await page.waitForSelector('#board cg-board', { timeout: 60000 });
-  await page.click('#turning-point');
   assert.match(await page.innerText('#coach'), /Qh4#/);
-  await page.click('#btn-new');
+  await page.click('#nav-input');
+  await page.click('#nav-review');
+  assert.match(await page.innerText('#coach'), /Qh4#/);
+  await page.click('#nav-input');
+  await page.fill('#pgn-input', '[FEN "7k/P7/8/8/8/8/8/4K3 w - - 0 1"]\n\n1. a8=Q+');
+  await page.click('#analyze-btn');
+  await page.waitForSelector('#board cg-board', { timeout: 60000 });
+  await page.click('#btn-start');
+  for (const choice of ['Cancel', 'Knight']) {
+    for (const rank of [1, 0]) {
+      await board.click({ position: { x: rect.width / 16, y: (rank + .5) * rect.height / 8 } });
+    }
+    await page.getByRole('button', { name: choice, exact: true }).click();
+    await page.waitForSelector('#promotion-dialog', { state: 'detached' });
+  }
+  await page.waitForSelector('.live-tag');
+  assert.match(await page.innerText('#coach .verdict-row'), /a8=N/);
+  await page.click('#nav-input');
   await page.waitForSelector('#pgn-input');
   assert.deepEqual(errors, []);
 

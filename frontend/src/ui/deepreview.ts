@@ -24,12 +24,12 @@ export function renderDeepReview(
 
   el.innerHTML = `
     <details class="ai-panel">
-      <summary>Deep review (AI commentary)</summary>
+      <summary>Optional AI commentary</summary>
       <p class="ai-hint">Optional AI text can be wrong. The API sends game facts and your key to Anthropic and may incur charges. Local generation downloads a model. Use the standard review to keep analysis on this device.</p>
 
       <div class="ai-row">
         <button id="dr-api" class="primary">Generate with your API key</button>
-        <input id="dr-key" type="password" spellcheck="false" placeholder="Anthropic API key (used once)" />
+        <input id="dr-key" aria-label="Anthropic API key" type="password" spellcheck="false" placeholder="Anthropic API key (used once)" />
       </div>
 
       <div class="ai-row">
@@ -40,7 +40,7 @@ export function renderDeepReview(
         <button id="dr-copy">Copy prompt for a Claude chat</button>
         <span id="dr-status" class="ai-status"></span>
       </div>
-      <textarea id="dr-paste" rows="4" spellcheck="false" placeholder='Paste the JSON reply here…'></textarea>
+      <textarea id="dr-paste" aria-label="Paste commentary as JSON" rows="4" spellcheck="false" placeholder='Paste the JSON reply here…'></textarea>
       <div class="ai-row"><button id="dr-import">Import commentary</button></div>
     </details>`;
 

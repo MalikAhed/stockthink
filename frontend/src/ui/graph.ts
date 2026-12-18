@@ -19,6 +19,7 @@ export function renderGraph(
   if (rendered.get(el) === moves) {
     const cursor = el.querySelector('.cursor')!;
     const x = String(W * currentPly / Math.max(1, moves.length));
+    el.querySelector('svg')!.setAttribute('aria-valuenow', String(currentPly));
     cursor.setAttribute('x1', x);
     cursor.setAttribute('x2', x);
     return;
@@ -32,7 +33,7 @@ export function renderGraph(
   const y = (w: number) => H - (w / 100) * H;
   const pts = wins.map((w, i) => `${x(i).toFixed(1)},${y(w).toFixed(1)}`);
 
-  // big-swing markers (≥20 win% lost) until classification returns
+  // big-swing markers (≥20 win% lost) for quick navigation
   const dots = moves
     .map((m, i) =>
       m.winDrop >= 20
@@ -42,10 +43,10 @@ export function renderGraph(
     )
     .join('');
 
-  const cursor = `<line class="cursor" x1="${x(currentPly)}" x2="${x(currentPly)}" y1="0" y2="${H}" stroke="#699bfa" stroke-width="4"/>`;
+  const cursor = `<line class="cursor" x1="${x(currentPly)}" x2="${x(currentPly)}" y1="0" y2="${H}" stroke="#399777" stroke-width="4"/>`;
 
   el.innerHTML =
-    `<svg preserveAspectRatio="none" viewBox="0 0 ${W} ${H}" class="eval-graph" role="img" aria-label="evaluation graph">` +
+    `<svg preserveAspectRatio="none" viewBox="0 0 ${W} ${H}" class="eval-graph" tabindex="0" role="slider" aria-label="Position on evaluation graph" aria-valuemin="0" aria-valuemax="${moves.length}" aria-valuenow="${currentPly}">` +
     `<rect width="${W}" height="${H}" fill="#232427"/>` +
     `<path d="M0,${H} L${pts.join(' L')} L${W},${H} Z" fill="#f3f4f6" opacity="0.9"/>` +
     `<line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="#777" stroke-width="0.6" stroke-dasharray="3 3"/>` +
@@ -54,6 +55,11 @@ export function renderGraph(
     `</svg>`;
 
   const svg = el.querySelector('svg')!;
+  svg.addEventListener('keydown', event => {
+    if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    onSeek(Number(svg.getAttribute('aria-valuenow')) + (event.key === 'ArrowUp' ? 1 : -1));
+  });
   svg.addEventListener('click', e => {
     const rect = svg.getBoundingClientRect();
     const frac = (e.clientX - rect.left) / rect.width;
