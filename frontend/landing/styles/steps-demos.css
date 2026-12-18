@@ -379,3 +379,107 @@
     filter:drop-shadow(0 2px 5px rgba(0,0,0,0.45));transition:opacity .25s ease, transform .12s ease}
   .s4-cursor.clicking{transform:scale(0.82)}
 
+
+/* Reserve the loaded dimensions so the demo and its playback controls
+   stay put as content appears. Use transforms for the panel entrances. */
+.demo-stack .progwrap, .ccapp .cc-reveal {
+  grid-template-rows: 1fr;
+  transform: translateY(7px);
+  transition: transform .34s ease-out, opacity .3s ease;
+}
+.demo-stack .progwrap { margin-top: 16px; }
+.ccapp .cc-reveal { margin-top: 12px; }
+.demo-stack .progwrap.show, .ccapp .cc-reveal.show { transform: none; }
+.demo-stack .progfill { transition: none; }
+.ccapp { position: relative; }
+.ccapp .cc-search { position: static; }
+.ccapp .cc-actionbar { min-height: 48px; }
+.ccapp .cc-actionbar .cc-analyse { min-width: 10em; }
+.demo-stack .progquip { min-height: 2.5em; }
+.demo-stack .pastecursor, .demo-stack .fakecursor, .ccapp .fakecursor { z-index: 30; }
+.s1right .engwin .engcard { min-width: 0; }
+.s1right .engwin .rev-card-move { flex-shrink: 0; }
+.s1right .engwin .rev-sqbadge { margin-top: 3px; }
+@media (max-width: 560px) {
+  .ccapp .cc-actionbar { gap: 7px; }
+  .ccapp .cc-actionbar .cc-analyse { min-width: 0; padding-inline: 9px; }
+  .ccapp .cc-selcount { font-size: 11px; line-height: 1.35; }
+}
+
+/* Hold the scene dimensions while the panels are populated. */
+.demo-stack .progwrap:not(.show), .ccapp .cc-reveal:not(.show) {
+  opacity: 1;
+  border-radius: 12px;
+  background: linear-gradient(90deg, var(--line) 68%, transparent 68%) 18px 20px / 65% 8px no-repeat,
+              linear-gradient(var(--line),var(--line)) 18px 42px / 78% 6px no-repeat,
+              linear-gradient(var(--line),var(--line)) 18px 60px / 55% 6px no-repeat;
+}
+.demo-stack .progwrap:not(.show) > *, .ccapp .cc-reveal:not(.show) > * { opacity: 0; }
+.demo-stack .progpanel, .ccapp .cc-reveal > * { transition: opacity .25s ease-out; }
+.ccapp #ccListWrap:not(.show) {
+  background: repeating-linear-gradient(0deg, var(--line) 0 37px, transparent 37px 48px) left top / 100% 192px no-repeat;
+}
+.ccapp .cc-actionbar { overflow: visible; padding-bottom: 5px; }
+.ccapp .cc-list { margin: 0; }
+.ccapp .cc-reveal { transform: none; }
+.ccapp .cc-row, .ccapp .cc-player { color: var(--cct); }
+.ccapp .cc-find { min-width: 8.5em; }
+.ccapp .cc-meta, .ccapp .cc-selcount, .ccapp .cc-elo, .ccapp .cc-realname, .ccapp .cc-count {
+  color: color-mix(in srgb, var(--cct) 72%, var(--ccs));
+}
+#s4Score { font: 600 11px/1.65 ui-monospace, monospace; color: var(--ink); white-space: pre; }
+.s1right .enggraph svg { height: 27px; }
+.s1right .engcard .rev-card-body { line-height: 1.35; }
+.s1right .engnet { background: #20241f; }
+.s1right .engnet .engcalc, .s1right .engnet .er-in { color: #e7ede2; }
+.s1right .engnet .engcalc.swap { opacity: 0; }
+.s1right .engnet .engn-o { fill: #20241f; stroke: #bfcab7; }
+.s1right .engnet .enge { stroke: #bfcab7; }
+.s1right .engnet .engn-f { fill: #a0dd76; }
+.s1right .engnet svg { top: 12%; height: 70%; }
+.s1right .enghud-pill b { color: #a0dd76; font-size: 17px; }
+.s1right .enghud-pill i { color: #bfcab7; }
+.s1right .enghud { gap: 18px; }
+.s1right .enghud-pill { min-width: 7ch; }
+@container (width < 380px) {
+  .ccapp .cc-players { font-size: 12px; gap: 4px; }
+  .ccapp .cc-avatar { width: 34px; height: 34px; }
+  .ccapp .cc-ratings { gap: 8px; }
+  .ccapp .cc-player { gap: 9px; padding: 10px; }
+  .ccapp .cc-rating { font-size: 10px; gap: 2px; }
+  .ccapp .cc-actionbar { margin-top: 9px; padding-top: 9px; }
+  .ccapp .cc-row { padding-block: 6px; }
+  .ccapp .cc-row .cc-tc { display: none; }
+  .ccapp .cc-selcount { font-size: 10px; letter-spacing: 0; }
+}
+@media (max-height: 740px) and (max-width: 560px) {
+  .s1sec .demo-host .engboardwrap, .s1sec .demo-host .engboardwrap.r2boardwrap {
+    width: min(100%, 34svh); height: auto; aspect-ratio: 1;
+  }
+  .s1sec .demo-host .engside { height: 130px; }
+  .s1sec .demo-host .engcard { padding: 8px 10px; }
+  .s1sec .demo-host .engcard-h { display: none; }
+}
+
+/* Preserve room for three lines of explanation alongside the board. */
+.s1right .engwin .engml .ml-row { line-height: 15px; }
+.s1right .engwin .engml .ml-pico { display: block; margin: 0; }
+.s1right .engwin .engside { gap: 7px; }
+.s1right .engexp .rev-card-head { margin-bottom: 4px; padding-bottom: 4px; }
+.s1right .engexp .engexp-text { line-height: 1.35; }
+.s1right .engexp .engskel { gap: 6px; }
+.s1right .engexp .engskel i { height: 6px; }
+.s1right .engwin .engml, .s1right .engwin .enggraph { padding-block: 7px; }
+.s1right .engwin .enggraph .engcard-h { margin-bottom: 4px; }
+@media (max-height: 500px) and (min-width: 480px) {
+  .s1right.demo-host .engwin .engbody { flex-direction: row; align-items: stretch; gap: 12px; padding: 10px; }
+  .s1right.demo-host .engwin .engboardwrap { width: min(48%, 50svh); height: auto; aspect-ratio: 1; }
+  .s1right.demo-host .engwin .engside { flex: 1; height: max(140px, 50svh); }
+  .s1right.demo-host .engwin :is(.engml, .enggraph, .r2graph), .s1right.demo-host .engwin .engbar { display: none; }
+  .s1right.demo-host .engwin .engexp .rev-card-body { overflow: visible; }
+  .s1right.demo-host .engnet .engcalc { top: 3%; font-size: 10px; }
+  .s1right.demo-host .enghud { gap: 3px; bottom: 5px; }
+  .s1right.demo-host .enghud-pill { min-width: 5ch; }
+  .s1right.demo-host .enghud-pill b { font-size: 12px; }
+  .s1right.demo-host .enghud-pill i { font-size: 7px; }
+}

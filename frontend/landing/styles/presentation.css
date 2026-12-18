@@ -116,8 +116,6 @@ nav .links { position: absolute; left: 50%; transform: translateX(-50%); }
 .review-invite h2 { font: 800 clamp(44px, 7vw, 108px)/.98 'Bricolage Grotesque',sans-serif; letter-spacing: -.055em; }
 .review-invite p { margin: 22px 0 32px; color: var(--muted); line-height: 1.5; }
 piece { display: inline-block; background-size: contain; background-repeat: no-repeat; background-position: center; }
-.n2r-amove piece { width: 17px; height: 17px; }
-.n2r-mlb piece { width: 15px; height: 15px; }
 .s1step { will-change: auto; }
 .chaintrack { animation-play-state: paused; }
 .in-view .chaintrack { animation-play-state: running; }

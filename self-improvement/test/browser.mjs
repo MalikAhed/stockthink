@@ -79,6 +79,15 @@ try {
   assert.match(await page.innerText('#coach .reason'), /Qxf7#/);
   await page.click('#deeper');
   await page.click('[aria-controls="moments"]');
+  await page.click('#moments .practice-start:has-text("Black")');
+  await page.waitForSelector('#board.orientation-black');
+  assert.equal(await page.isVisible('#eval-bar'), false);
+  assert.doesNotMatch(await page.innerText('#coach'), /Qe7/);
+  await page.click('.practice-hint summary');
+  assert.match(await page.innerText('.practice-hint'), /f7/);
+  await page.click('#live-back');
+  await page.click('#btn-flip');
+  await page.waitForSelector('#board.orientation-white');
   await page.click('#moments button:last-child');
   assert.match(await page.innerText('#coach'), /Qxf7#/);
   await page.click('#turning-point');
@@ -93,6 +102,8 @@ try {
   await page.click('.cta-refutation');
   await page.keyboard.press('ArrowRight');
   assert.match(await page.innerText('#coach'), /checkmate/i);
+  await page.click('.flight-map button:has-text("f7")');
+  assert.match(await page.innerText('.flight-map'), /bishop on c4 covers f7/);
   await page.keyboard.press('Escape');
   // White can actually play the advertised mate from the turning point.
   const board = page.locator('#board cg-board');
@@ -110,6 +121,7 @@ try {
   }
   await page.waitForSelector('.live-tag');
   assert.match(await page.innerText('#coach .verdict-row'), /Qe7/);
+  assert.match(await page.innerText('.retry-result'), /no longer mate.*Qxf7/);
   await page.click('#live-back');
   await page.click('#btn-flip');
   await page.waitForSelector('#board.orientation-black');
@@ -160,7 +172,27 @@ try {
   await page.click('.cc-row.analyzed .cc-game');
   await page.waitForSelector('#board cg-board');
   assert.deepEqual(errors.filter(e => !e.startsWith('Unexpected remote request: https://api.chess.com/pub/')), []);
-  console.log('Browser review, replay, cancel, new game, local requests and layout checks passed.');
+  // Reduced motion holds a readable final frame. Playback and seeking
+  // remain available by request, even on the narrowest phone layout.
+  await page.setViewportSize({ width: 320, height: 575 });
+  await page.goto(new URL('frontend/landing/?perf=min', url).href);
+  const stage = page.locator('#n2rStage');
+  await stage.scrollIntoViewIfNeeded();
+  const controls = page.locator('.cv-stage .demo-controls');
+  await controls.waitFor();
+  const slider = controls.locator('input');
+  await slider.press('End');
+  assert.match(await stage.locator('.proof-copy').innerText(), /queen from e7/i);
+  assert.equal(await stage.locator('.proof-board piece').count(), 32);
+  assert.equal(await controls.locator('a').getAttribute('href'),
+    'https://vscode.dev/github/MalikAhed/stockthink/blob/main/backend/src/analyze.ts');
+  await slider.press('Home');
+  await page.waitForFunction(() => document.querySelector('.demo-proof').style.opacity === '0');
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.workbench img')).every(img => img.naturalWidth > 0));
+  assert.equal(await page.locator('.demo-controls').count(), 5);
+  assert.ok(await controls.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert.deepEqual(errors.filter(e => !e.startsWith('Unexpected remote request: https://api.chess.com/pub/')), []);
+  console.log('Browser review, practice, replay, cancel, new game, local requests, demos and layout checks passed.');
 } finally {
   await browser?.close();
   await server.close();

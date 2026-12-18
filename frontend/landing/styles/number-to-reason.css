@@ -1,208 +1,59 @@
-/* ===== Beat 2 — "How we process Stockfish's output" cinematic (rev 4) =====
-   Self-contained, paired with number-to-reason.js. Theme-aware stage; the IDE/terminal stay dark
-   (authentic) in both themes. Acts: ① a Mac desktop with a VS Code project — zoom into the IDE,
-   Stockfish runs complex UCI in the terminal → ② the output is saved as analysis.json and StockThink
-   reformats it into readable facts → ③ pattern-match table (% + red→yellow→green heat map) → ④ the
-   StockThink app, zoomed into the explanation. Fixed 960×540, scaled to fit by JS. */
-  .n2r-fit{position:relative;width:100%}
-  .n2r-stage{position:absolute;top:0;left:50%;transform-origin:top center;transform:translateX(-50%) scale(1);
-    width:960px;height:540px;border-radius:14px;overflow:hidden;opacity:0;
-    --bg:#0b0f0d;--ink:#e8efe9;--mute:#5d6b62;--line:#222c27;--card:rgba(255,255,255,.028);
-    --accent:var(--green-ai);--accent-soft:#8fe06a;--accent-dim:rgba(111,194,74,.14);--white:#f7f8f5;
-    --sans:'Inter',system-ui,sans-serif;
-    --eo:cubic-bezier(.22,1,.36,1);--eio:cubic-bezier(.65,0,.35,1);--snap:cubic-bezier(.34,1.56,.64,1);
-    background:var(--bg);color:var(--ink);font-family:ui-monospace,"SF Mono",Menlo,monospace;
-    box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 0 0 1px var(--line)}
-  body.light .n2r-stage{--bg:#eef1ec;--ink:#16201a;--mute:#76857b;--line:#d7ded7;--card:rgba(0,0,0,.03);
-    --accent-dim:rgba(111,194,74,.18);--white:#ffffff;box-shadow:0 26px 70px rgba(0,0,0,.18),inset 0 0 0 1px var(--line)}
-  .n2r-stage.play{opacity:1;transition:opacity .4s linear}
-  .n2r-vignette{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .3s linear;
-    background:radial-gradient(120% 120% at 50% 42%,transparent 44%,rgba(0,0,0,.4) 100%)}
-  .n2r-stage.play .n2r-vignette{opacity:1}
-  .n2r-world{position:absolute;inset:0;transform:scale(1.02);transition:transform .7s var(--eo)}
-  .n2r-stage.play .n2r-world{transform:none}
-
-  /* Narration is a clean lower-third (Anthropic-demo style): a green step kicker + a large white
-     caption over a soft radial scrim — no boxy pills, readable on the dark IDE AND the light stage,
-     and it covers almost nothing (the scrim only sits in the very bottom strip). */
-  .n2r-step{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:9;pointer-events:none;
-    font:800 11px/1 ui-monospace,monospace;letter-spacing:.34em;text-transform:uppercase;color:#7fe0a8;
-    text-shadow:0 1px 9px rgba(0,0,0,.55);opacity:0;transition:opacity .4s var(--eo)}
-  .n2r-step.in{opacity:1}.n2r-step b{color:#fff;font-weight:800}
-  .n2r-cap{position:absolute;left:50%;bottom:58px;transform:translateX(-50%) translateY(7px);max-width:760px;z-index:9;
-    text-align:center;pointer-events:none;font:600 17px/1.42 var(--sans);color:#fff;letter-spacing:.004em;
-    text-shadow:0 1px 11px rgba(0,0,0,.6);opacity:0;transition:opacity .42s var(--eo),transform .42s var(--eo)}
-  .n2r-cap.in{opacity:1;transform:translateX(-50%) translateY(0)}
-  /* Captions stay WHITE (like the title card) in BOTH themes, over the same soft DARK scrim — so the
-     light theme no longer flips them dark or shows a bright white glow at the bottom of the stage. */
-
-  /* ---------- ACT 1/2 — Mac desktop + VS Code (the camera zooms in) ---------- */
-  .n2r-desk{position:absolute;inset:0;transform-origin:0 0;transform:translate(0,0) scale(1);
-    transition:transform 1.15s var(--eio),opacity .5s var(--eo);
-    /* macOS-style wallpaper: aurora gradient with two soft light blooms */
-    background:
-      radial-gradient(120% 80% at 18% 8%, rgba(90,130,230,.85) 0%, transparent 52%),
-      radial-gradient(120% 90% at 86% 92%, rgba(220,110,160,.8) 0%, transparent 55%),
-      linear-gradient(150deg,#1a2470 0%,#3a4ea8 38%,#7b5fb0 68%,#c77fa0 100%)}
-  .n2r-menubar{position:absolute;top:0;left:0;right:0;height:22px;display:flex;align-items:center;gap:16px;
-    padding:0 14px;background:rgba(8,12,10,.5);backdrop-filter:blur(8px);font:600 11px/1 var(--sans);color:#d3dcd5}
-  .n2r-menubar .sp{margin-left:auto;font-weight:500;color:#aebab1}
-  /* macOS dock */
-  .n2r-dock{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:5;
-    display:flex;align-items:center;gap:8px;padding:5px 9px;border-radius:16px;
-    background:rgba(255,255,255,.18);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.28);
-    box-shadow:0 12px 30px rgba(0,0,0,.35)}
-  .n2r-dapp{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;
-    color:#fff;box-shadow:0 4px 9px rgba(0,0,0,.32)}
-  img.n2r-dapp{object-fit:contain;background:none;box-shadow:0 3px 8px rgba(0,0,0,.34)}
-  .n2r-dapp.stock{background:linear-gradient(180deg,#8fe06a,#5ca838);font:700 18px/1 'Inter',sans-serif}
-  .n2r-dsep{width:1px;height:26px;background:rgba(255,255,255,.32);margin:0 1px}
-  .n2r-vscode{position:absolute;left:130px;top:70px;width:700px;height:398px;border-radius:9px;overflow:hidden;
-    background:#1e1e1e;border:1px solid #050505;box-shadow:0 30px 70px rgba(0,0,0,.6);
-    display:flex;flex-direction:column;font-family:ui-monospace,"SF Mono",Menlo,monospace;
-    transition:opacity .45s var(--eo),transform .5s var(--eio)}
-  .n2r-vscode.n2r-closed{opacity:0;transform:scale(.55);transform-origin:50% 130%;pointer-events:none}  /* genie-open from the dock */
-  /* opening title card + the cursor that opens VS Code from the dock */
-  .n2r-titlecard{position:absolute;left:50%;top:43%;transform:translate(-50%,-50%) scale(.96);z-index:7;text-align:center;
-    opacity:0;transition:opacity .55s var(--eo),transform .55s var(--eo);pointer-events:none;text-shadow:0 2px 26px rgba(0,0,0,.55)}
-  .n2r-titlecard.in{opacity:1;transform:translate(-50%,-50%) scale(1)}
-  .n2r-tc-k{font:800 13px/1 ui-monospace,monospace;letter-spacing:.42em;text-transform:uppercase;color:#7fe0a8;margin-bottom:15px}
-  .n2r-tc-t{font-family:'Bricolage Grotesque','Inter',sans-serif;font-weight:800;font-size:46px;line-height:1.07;color:#fff;letter-spacing:-.02em}
-  body.light .n2r-tc-t{color:#fff}
-  .n2r-cursor{position:absolute;width:24px;height:24px;z-index:11;opacity:0;pointer-events:none;
-    filter:drop-shadow(0 3px 5px rgba(0,0,0,.45));
-    transition:left .62s cubic-bezier(.3,.7,.3,1),top .62s cubic-bezier(.3,.7,.3,1),opacity .3s var(--eo),transform .12s ease}
-  .n2r-cursor svg{width:100%;height:100%;display:block}
-  .n2r-cursor.show{opacity:1}
-  .n2r-cursor.clicking{transform:scale(.78)}
-  .n2r-dapp.bounce{animation:n2rDockBounce .55s var(--eo)}
-  @keyframes n2rDockBounce{0%,100%{transform:translateY(0)}42%{transform:translateY(-13px)}}
-  /* app explanation card: a brief loading shimmer, then the verdict fades in (matches the other demos) */
-  .n2r-askel{display:none;flex-direction:column;gap:8px;padding:8px 0 4px}
-  .n2r-askel i{height:9px;border-radius:5px;background:linear-gradient(90deg,rgba(125,135,128,.16) 25%,rgba(125,135,128,.34) 50%,rgba(125,135,128,.16) 75%);background-size:200% 100%;animation:n2rShimmer 1.15s linear infinite}
-  .n2r-askel i:nth-child(1){width:54%}.n2r-askel i:nth-child(2){width:92%}.n2r-askel i:nth-child(3){width:74%}
-  .n2r-aexplain .n2r-ahead,.n2r-aexplain .n2r-abody{transition:opacity .45s var(--eo)}
-  .n2r-aexplain.loading .n2r-askel{display:flex}
-  .n2r-aexplain.loading .n2r-ahead,.n2r-aexplain.loading .n2r-abody{opacity:0}
-  @keyframes n2rShimmer{to{background-position:-200% 0}}
-  .vs-title{height:30px;flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 12px;background:#323233}
-  .vs-title .dots{display:flex;gap:6px}.vs-title .dots i{width:9px;height:9px;border-radius:50%}
-  .vs-title .dots i:nth-child(1){background:#ff5f57}.vs-title .dots i:nth-child(2){background:#febc2e}.vs-title .dots i:nth-child(3){background:#28c840}
-  .vs-title .t{flex:1;text-align:center;font:11px/1 var(--sans);color:#9aa39b}
-  .vs-body{flex:1;display:flex;min-height:0}
-  .vs-activity{width:42px;flex:0 0 auto;background:#2d2d30;display:flex;flex-direction:column;align-items:center;gap:15px;padding-top:13px}
-  .vs-activity i{width:20px;height:20px;border-radius:4px;background:#46464a}
-  .vs-activity i.on{background:transparent;box-shadow:inset 2px 0 0 #cfcfcf;border-radius:0}
-  .vs-explorer{width:170px;flex:0 0 auto;background:#252526;padding:8px 0;overflow:hidden}
-  .vs-exhead{font:600 10px/1 var(--sans);letter-spacing:.1em;color:#9aa39b;padding:3px 14px 9px;text-transform:uppercase}
-  .vs-row{display:flex;align-items:center;gap:6px;padding:2px 14px;font:12px/1.75 var(--sans);color:#cfcfcf;white-space:nowrap}
-  .vs-row.ind{padding-left:28px}
-  .vs-row .ic{font-size:11px;opacity:.85}
-  .vs-row.appear{opacity:0;transition:opacity .45s var(--eo)}
-  .vs-row.appear.show{opacity:1}
-  .vs-row.hot{background:rgba(86,156,214,.28);color:#fff}
-  .vs-row .tag{margin-left:auto;font:600 8px/1 ui-monospace,monospace;color:#6fc24a}
-  .vs-main{flex:1;display:flex;flex-direction:column;min-width:0;background:#1e1e1e}
-  .vs-tabs{height:30px;flex:0 0 auto;display:flex;background:#252526}
-  .vs-tab{display:flex;align-items:center;gap:7px;padding:0 14px;font:12px/30px var(--sans);color:#9aa39b;border-right:1px solid #1a1a1a}
-  .vs-tab.on{background:#1e1e1e;color:#e8e8e8}
-  .vs-tab.appear{opacity:0;transition:opacity .35s}.vs-tab.appear.show{opacity:1}
-  .vs-editor{flex:1;position:relative;padding:11px 16px;overflow:hidden;min-height:0}
-  .vs-pane{position:absolute;left:16px;right:16px;top:11px;opacity:0;transition:opacity .45s var(--eo)}
-  .vs-pane.show{opacity:1}
-  .vs-code{font:12.5px/1.75 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre;color:#d4d4d4}
-  .vs-code .kw{color:#569cd6}.vs-code .st{color:#ce9178}.vs-code .cm{color:#6a9955}.vs-code .fn{color:#dcdcaa}
-  .vs-code .nu{color:#b5cea8}.vs-code .ppt{color:#9cdcfe}.vs-code .gd{color:#6fc24a}
-  .vs-terminal{height:138px;flex:0 0 auto;background:#181818;border-top:1px solid #000;display:flex;flex-direction:column}
-  .vs-termbar{height:24px;flex:0 0 auto;display:flex;align-items:center;gap:16px;padding:0 14px;
-    font:600 10px/24px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:#8a948c}
-  .vs-termbar .on{color:#e8e8e8;box-shadow:inset 0 -2px 0 #6fc24a}
-  .vs-termbody{flex:1;padding:5px 14px;overflow:hidden;font:12px/1.5 ui-monospace,monospace}
-  .vs-tl{display:block;white-space:nowrap;color:#9fb0a6;opacity:0}
-  .vs-tl.show{opacity:1}
-  .vs-tl .pr{color:#6fc24a;margin-right:7px}
-  .vs-tl.typing .tx::after{content:'▋';color:#6fc24a;margin-left:1px;animation:n2rCaret .85s steps(1) infinite}
-  .vs-tl .st{color:#ce9178}.vs-tl .nu{color:#b5cea8}.vs-tl .kw{color:#569cd6}.vs-tl .gd{color:#6fc24a}.vs-tl .di{color:#5d6b62}
-  @keyframes n2rCaret{50%{opacity:0}}
-
-  /* ---------- ACT 3 — pattern-match table (heat map + %) ---------- */
-  .n2r-match{position:absolute;left:200px;top:150px;width:560px;opacity:0;transform:translateY(12px);
-    transition:opacity .5s var(--eo),transform .5s var(--eo);z-index:6}
-  .n2r-match.in{opacity:1;transform:none}
-  .n2r-mhead{display:grid;grid-template-columns:120px 1fr 66px 46px;gap:10px;padding:0 12px 9px;
-    font:600 10px/1 ui-monospace,monospace;letter-spacing:.15em;text-transform:uppercase;color:var(--mute);border-bottom:1px solid var(--line)}
-  .n2r-mhead span:nth-child(3),.n2r-mhead span:nth-child(4){text-align:right}
-  .n2r-mrows{position:relative;margin-top:4px}
-  .n2r-mscan{position:absolute;left:0;right:0;height:40px;border-radius:8px;background:var(--accent-dim);
-    box-shadow:inset 0 0 0 1px rgba(111,194,74,.35);opacity:0;transition:top .32s var(--eio),opacity .25s linear}
-  .n2r-mscan.on{opacity:1}
-  .n2r-mrow{position:relative;height:36px;margin-bottom:4px;display:grid;grid-template-columns:120px 1fr 66px 46px;
-    gap:10px;align-items:center;padding:0 12px;border-radius:8px;opacity:0;transform:translateY(6px);
-    transition:opacity .3s var(--eo),transform .3s var(--eo),background .3s linear}
-  .n2r-mrow.in{opacity:1;transform:none}
-  .n2r-mrow .nm{font:600 13.5px/1 ui-monospace,monospace;color:var(--ink)}
-  .n2r-mrow .def{font:12.5px/1.3 var(--sans);color:var(--mute)}
-  .n2r-mrow .bar{position:relative;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
-  .n2r-mrow .bar-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--mute);transition:width .5s var(--eio),background .3s linear}
-  .n2r-mrow .pct{text-align:right;font:600 12.5px/1 ui-monospace,monospace;color:var(--mute);opacity:0;transition:opacity .3s linear}
-  .n2r-mrow.tested .pct{opacity:1}
-  .n2r-mrow.match{background:var(--accent-dim)}.n2r-mrow.match .nm{color:var(--accent-soft)}
-
-  /* ---------- ACT 4 — the StockThink app, then zoom into the explanation ---------- */
-  .n2r-app{position:absolute;left:130px;top:87px;width:700px;height:366px;border-radius:13px;overflow:hidden;
-    border:1px solid var(--line);background:#101513;opacity:0;transform:scale(.95);transform-origin:0 0;
-    box-shadow:0 30px 70px rgba(0,0,0,.5);transition:opacity .5s var(--eo),transform 1.15s var(--eio);z-index:7}
-  body.light .n2r-app{background:#f4f6f3}
-  .n2r-app.in{opacity:1;transform:scale(1)}
-  .n2r-appbar{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;background:var(--card);border-bottom:1px solid var(--line)}
-  .n2r-appbar .dots{display:flex;gap:6px}.n2r-appbar .dots i{width:9px;height:9px;border-radius:50%;background:#3a463e}
-  .n2r-appbar .u{flex:1;text-align:center;font:12px/1 ui-monospace,monospace;color:var(--mute)}
-  .n2r-appbody{position:absolute;left:0;right:0;top:34px;bottom:0;display:flex;gap:14px;padding:16px}
-  /* eval bar — white winning (~+3): white fill from the bottom, slightly different curve than the panel */
-  .n2r-aeval{width:12px;flex:0 0 auto;border-radius:7px;background:#39413c;overflow:hidden;position:relative;align-self:stretch}
-  body.light .n2r-aeval{background:#cfd4cd}
-  .n2r-aeval i{position:absolute;left:0;right:0;bottom:0;height:74%;border-radius:7px 7px 0 0;background:linear-gradient(180deg,#f7f8f5,#dadfd7)}
-  .n2r-aboard{position:relative;width:300px;height:300px;flex:0 0 auto;border-radius:8px;overflow:hidden;align-self:flex-start;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-  .n2r-aside{flex:1;display:flex;flex-direction:column;gap:10px;min-width:0;height:300px}
-  .n2r-acard{border-radius:8px;overflow:hidden}
-  /* explanation card — the SAME white card as the Step-03 "Learn from your mistakes" review card
-     (#f8f7f5, dark text) in BOTH themes, not a theme-flipped dark panel. */
-  .n2r-aexplain{flex:1 1 auto;min-height:0;background:#f8f7f5;border:1px solid rgba(0,0,0,.1);
-    border-radius:14px;padding:11px 13px;display:flex;flex-direction:column;box-shadow:0 2px 10px rgba(0,0,0,.18)}
-  .n2r-ach2{font:600 10px/1 'Inter',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8a8780;margin-bottom:7px}
-  .n2r-ahead{display:flex;align-items:center;gap:7px;padding-bottom:7px;margin-bottom:8px;border-bottom:1px solid rgba(0,0,0,.08)}
-  .n2r-aico{width:20px;height:20px;flex:0 0 auto}
-  .n2r-atitle{font:800 14px/1 'Bricolage Grotesque',sans-serif;color:#16201a;letter-spacing:-.01em}
-  .n2r-amove{margin-left:auto;display:inline-flex;align-items:center;gap:2px;font:12px/1 ui-monospace,monospace;
-    color:#8a8780;background:rgba(0,0,0,.06);padding:1px 6px;border-radius:6px}
-  .n2r-amove img{width:17px;height:17px}
-  .n2r-abody{font:12.5px/1.7 'Inter',sans-serif;color:#16201a;overflow:hidden}
-  .n2r-abody b{color:#3a7d28;font-weight:700}
-  /* moves card — dark log like the review panel (#232220, matches the explanation card) */
-  .n2r-amoves{flex:0 0 auto;background:#232220;border:1px solid rgba(245,243,238,.08)}
-  body.light .n2r-amoves{background:#fff;border-color:rgba(0,0,0,.08)}
-  /* eval-history graph card — same style as Step-03, but the curve DROPS at the blunder */
-  .n2r-agraph{flex:0 0 auto;background:#232220;border:1px solid rgba(245,243,238,.08);padding:6px 11px 8px}
-  body.light .n2r-agraph{background:#fff;border-color:rgba(0,0,0,.08)}
-  .n2r-agsvg{display:block;width:100%;height:30px}
-  .n2r-agmid{stroke:rgba(245,243,238,.12);stroke-width:.8}
-  body.light .n2r-agmid{stroke:rgba(0,0,0,.1)}
-  .n2r-agfill{fill:url(#n2rGraphGrad)}
-  .n2r-agline{fill:none;stroke:#81b64c;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 1px 2px rgba(129,182,76,.35))}
-  .n2r-agdot{fill:#ca3431;stroke:#fbfaf8;stroke-width:1.2}
-  .n2r-ach{font:700 9px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#8a8780;padding:8px 11px 6px}
-  .n2r-amllist{padding:0 11px 9px;display:flex;flex-direction:column;gap:2px}
-  .n2r-mlrow{display:grid;grid-template-columns:24px 1fr 1fr;gap:2px;font:12.5px/1.6 ui-monospace,monospace;color:#cfcdc6;align-items:center}
-  body.light .n2r-mlrow{color:#3a3833}
-  .n2r-mlnum{color:#7d7a72}
-  .n2r-mlw,.n2r-mlb{display:inline-flex;align-items:center;gap:3px}
-  .n2r-mlb.blun{color:#e05a56}
-  .n2r-mlw img,.n2r-mlb img{width:15px;height:15px}
-  .n2r-mlbadge{width:13px;height:13px;margin-left:3px}
-  .n2r-asq{position:absolute;width:12.5%;height:12.5%}
-  .n2r-ahi{position:absolute;width:12.5%;height:12.5%;background:rgba(255,235,90,.55)}
-  .n2r-ap{position:absolute;width:12.5%;height:12.5%;background-size:88%;background-position:center;background-repeat:no-repeat}
-
-  .n2r-replay{position:absolute;right:16px;bottom:13px;border:0;background:transparent;cursor:pointer;
-    font:12px/1 ui-monospace,monospace;color:var(--mute);opacity:0;pointer-events:none;transition:opacity .4s var(--eo),color .2s linear;z-index:10}
-  .n2r-replay.in{opacity:1;pointer-events:auto}.n2r-replay:hover{color:var(--accent)}
+.n2r-fit { position: relative; width: 100%; }
+.n2r-stage {
+  --motion: cubic-bezier(.24,.82,.22,1);
+  position: absolute; top: 0; left: 50%; width: 960px; height: 540px;
+  transform-origin: top center; overflow: hidden; border-radius: 14px;
+  font-family: Inter, system-ui, sans-serif; pointer-events: none;
+  color: #f7faf7; background: #1f1f1f; box-shadow: 0 18px 64px #0003;
+}
+.workbench, .workbench img, .demo-proof { position: absolute; inset: 0; width: 100%; height: 100%; }
+.workbench { transform-origin: 0 0; transition: transform .88s var(--motion); }
+.workbench img { transition: opacity .16s linear; }
+.workbench-caption {
+  position: absolute; inset: auto 0 0; padding: 95px 0 35px; text-align: center;
+  background: linear-gradient(transparent, #0c0e0df5 59%); transition: opacity .32s ease;
+}
+.workbench-caption span, .proof-copy span {
+  display: block; font: 600 17px/1.4 ui-monospace, monospace; color: #b7eb91;
+  letter-spacing: .065em; margin-bottom: 10px;
+}
+.workbench-caption strong { font-size: 30px; font-weight: 550; letter-spacing: -.035em; }
+.demo-proof {
+  display: flex; align-items: center; gap: 48px; padding: 38px;
+  background: #151915; transition: opacity .48s ease;
+}
+.proof-board.cg-wrap {
+  position: relative; width: 464px; height: 464px; flex: none; border-radius: 9px; overflow: hidden;
+  background: conic-gradient(#819c72 25%, #eef1da 0 50%, #819c72 0 75%, #eef1da 0) 0 0 / 25% 25%;
+}
+.proof-board.cg-wrap piece {
+  position: absolute; top: 0; left: 0; width: 12.5%; height: 12.5%; background-size: 94%;
+  background-position: center; background-repeat: no-repeat; transition: transform .42s var(--motion), opacity .25s;
+}
+.proof-board svg {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1;
+  fill: none; stroke: #bd4022; stroke-linecap: round; stroke-width: .1; transition: opacity .3s ease;
+}
+.proof-board svg path { stroke-dasharray: 2.95 5; stroke-dashoffset: -.7; }
+.proof-copy { text-align: left; }
+.proof-copy span { text-transform: uppercase; }
+.proof-copy strong { display: block; font-size: 61px; line-height: 1.16; letter-spacing: -.055em; }
+.proof-copy p { margin: 20px 0 0; font-size: 28px; line-height: 1.36; color: #d2dacd; letter-spacing: -.023em; }
+/* Keep the section's context and editor action visible on a portrait phone. */
+@media (max-width: 650px) and (orientation: portrait) {
+  .s1sec .s1step.hiw2.lay-theater { height: min(70svh, 610px); }
+  .s1sec .lay-theater.n2r-playing .cv-top {
+    top: calc(50% - 28.125vw - 125px); padding-inline: 26px;
+    opacity: 1 !important; transform: none !important;
+  }
+  .lay-theater .wd-title { font-size: 25px; text-align: center; max-width: 320px; }
+  .lay-theater .cv-stage:not(:fullscreen) { inset-inline: 14px; }
+  .lay-theater .cv-stage .demo-controls { max-width: 100%; }
+  .lay-theater .demo-controls a span {
+    position: static; clip-path: none; width: auto; height: auto; font-size: 11px;
+  }
+  .lay-theater .demo-controls a svg { width: 12px; }
+  .lay-theater .demo-time { display: none; }
+  .workbench-caption strong { font-size: 35px; }
+  .proof-copy p { font-size: 32px; }
+}

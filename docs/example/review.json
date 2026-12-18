@@ -1,0 +1,9 @@
+{
+  "move": "Nf6",
+  "verdict": "blunder",
+  "reason": [
+    "Qxf7# is immediate checkmate.",
+    "The bishop on c4 protects f7, so the king cannot take the queen."
+  ],
+  "alternative": "After Qe7, Qxf7+ can be met with Qxf7 by the queen on e7."
+}

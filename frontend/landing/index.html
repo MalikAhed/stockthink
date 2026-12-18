@@ -60,8 +60,8 @@
             <h3 class="s1title">Get your game <span id="titleReady">ready</span>.</h3>
             <p class="s1sub">Paste a PGN from Chess.com, Lichess or your own board. Stockfish&nbsp;18 analyzes the game on your device.</p>
           </div>
-          <div class="s1right" inert aria-hidden="true">
-            <div class="demo-stack" id="getReady">
+          <div class="s1right">
+            <div class="demo-stack" id="getReady" inert aria-hidden="true">
               <!-- 1) paste box -->
               <div class="pgnwrap">
                 <div class="pgnbox" id="pgnBox">
@@ -79,9 +79,9 @@
               </div>
               <!-- 2) analyse button: disabled until a game is pasted, then it lights up -->
               <div class="anwrap">
-                <button class="anbtn" id="anBtn" disabled aria-disabled="true">
+                <button class="anbtn" id="anBtn" disabled>
                   <svg class="anbtn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="6" y1="20" x2="6" y2="13"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="18" y1="20" x2="18" y2="10"/></svg>
-                  <span class="anbtn-label" id="anLabel">Analyse game</span>
+                  <span class="anbtn-label" id="anLabel">Analyze game</span>
                 </button>
                 <svg class="fakecursor" id="fakeCursor" viewBox="0 0 24 24"><path d="M5 3l14 7-6 1.5L10 18 5 3z" fill="#fff" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg>
               </div>
@@ -90,7 +90,7 @@
                 <div class="progpanel">
                   <div class="progtop">
                     <span class="progpct" id="progPct">0%</span>
-                    <span class="progbadge" id="progBadge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Game analysed</span>
+                    <span class="progbadge" id="progBadge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Game analyzed</span>
                   </div>
                   <div class="progtrack"><div class="progfill" id="progFill"></div></div>
                   <div class="progtext" id="progText">Starting engines&hellip;</div>
@@ -109,8 +109,8 @@
             <h3 class="s1title">Or <span id="titleConnect">import</span> from Chess.com.</h3>
             <p class="s1sub">Enter a Chess.com username and choose a public game to review. You can study your own games or follow a favorite player.</p>
           </div>
-          <div class="s1right" inert aria-hidden="true">
-            <div class="ccapp" id="ccApp">
+          <div class="s1right">
+            <div class="ccapp" id="ccApp" inert aria-hidden="true">
               <div class="cc-search">
                 <div class="cc-search-box" id="ccBox">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
@@ -133,13 +133,13 @@
                 </div>
               </div>
               <div class="cc-reveal" id="ccListWrap">
-                <div class="cc-toolbar"><span class="cc-month">June 2026</span><span class="cc-count">12 games</span></div>
+                <div class="cc-toolbar"><span class="cc-month">June 2026</span><span class="cc-count">Sample games</span></div>
                 <div class="cc-list" id="ccList"><div class="cc-row" data-game="MalikAhed-d_petrov"><span class="cc-tc cc-tc-rapid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9.5V13l2.4 1.8M9.5 2.5h5"/></svg></span><div class="cc-game"><div class="cc-players"><span class="cc-dot white"></span><span class="cc-name me">MalikAhed</span><span class="cc-elo">(1604)</span><span class="cc-vs">vs</span><span class="cc-dot black"></span><span class="cc-name">d_petrov</span><span class="cc-elo">(1588)</span></div><div class="cc-meta">2 days ago &middot; 41 moves &middot; Won by checkmate &middot; 88% acc</div></div><span class="cc-res win">+</span><span class="cc-status" data-status></span><svg class="cc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9.5 6 6 6-6 6"/></svg></div><div class="cc-row" data-game="a_navarro-MalikAhed"><span class="cc-tc cc-tc-blitz"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.5 13.5h5L9.5 22 18 10.5h-5L13 2z"/></svg></span><div class="cc-game"><div class="cc-players"><span class="cc-dot white"></span><span class="cc-name">a_navarro</span><span class="cc-elo">(1497)</span><span class="cc-vs">vs</span><span class="cc-dot black"></span><span class="cc-name me">MalikAhed</span><span class="cc-elo">(1471)</span></div><div class="cc-meta">4 days ago &middot; 28 moves &middot; Lost on time &middot; 79% acc</div></div><span class="cc-res loss">−</span><span class="cc-status" data-status></span><svg class="cc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9.5 6 6 6-6 6"/></svg></div><div class="cc-row" data-game="MalikAhed-kk_lindq"><span class="cc-tc cc-tc-rapid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9.5V13l2.4 1.8M9.5 2.5h5"/></svg></span><div class="cc-game"><div class="cc-players"><span class="cc-dot white"></span><span class="cc-name me">MalikAhed</span><span class="cc-elo">(1596)</span><span class="cc-vs">vs</span><span class="cc-dot black"></span><span class="cc-name">kk_lindq</span><span class="cc-elo">(1610)</span></div><div class="cc-meta">Last week &middot; 53 moves &middot; Draw by repetition &middot; 84% acc</div></div><span class="cc-res draw">=</span><span class="cc-status" data-status></span><svg class="cc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9.5 6 6 6-6 6"/></svg></div><div class="cc-row" data-game="s_okoye-MalikAhed"><span class="cc-tc cc-tc-bullet"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M14.2 3.4c1.9-.8 4-.9 5.6-.2.7 1.6.6 3.7-.2 5.6-.8 1.9-2.2 3.8-4.1 5.7l-2.6 2.6-6-6 2.6-2.6c1.9-1.9 3.8-3.3 4.7-5.1zM6 15l3 3-4.6 3.1c-.5.3-1-.2-.7-.7L6 15z"/></svg></span><div class="cc-game"><div class="cc-players"><span class="cc-dot white"></span><span class="cc-name">s_okoye</span><span class="cc-elo">(1442)</span><span class="cc-vs">vs</span><span class="cc-dot black"></span><span class="cc-name me">MalikAhed</span><span class="cc-elo">(1450)</span></div><div class="cc-meta">Last week &middot; 19 moves &middot; Won by resignation &middot; 81% acc</div></div><span class="cc-res win">+</span><span class="cc-status" data-status></span><svg class="cc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m9.5 6 6 6-6 6"/></svg></div></div>
                 <div class="cc-actionbar" id="ccActionbar">
-                  <span class="cc-selcount" id="ccSelCount">Select games to analyse</span>
-                  <button class="anbtn cc-analyse" id="ccAnalyse" disabled aria-disabled="true">
+                  <span class="cc-selcount" id="ccSelCount">Select games to analyze</span>
+                  <button class="anbtn cc-analyse" id="ccAnalyse" disabled>
                     <span class="cc-find-spin" id="ccAnalyseSpin"></span>
-                    <span id="ccAnalyseLabel">Analyse games</span>
+                    <span id="ccAnalyseLabel">Analyze games</span>
                   </button>
                 </div>
               </div>
@@ -155,13 +155,13 @@
             <h3 class="s1title">Learn from your <span class="glow-mistake"><svg class="inline-blunder-ico" viewBox="0 0 18 19" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="9.5" r="9" fill="#ca3431"/><path fill="#fff" d="M14.74 5A2.58 2.58 0 0 0 14 4a3.76 3.76 0 0 0-1.09-.56 4.07 4.07 0 0 0-1.2-.19 3.92 3.92 0 0 0-1.18.17 5.87 5.87 0 0 0-.9.37 3 3 0 0 0-.32.2 3.46 3.46 0 0 1 .42.63 3.29 3.29 0 0 1 .36 1.47.31.31 0 0 0 .19-.06l.11-.08a2.9 2.9 0 0 1 .29-.19 3.89 3.89 0 0 1 .41-.17 1.55 1.55 0 0 1 .48-.07 1.1 1.1 0 0 1 .72.24.72.72 0 0 1 .23.26.8.8 0 0 1 .07.34 1 1 0 0 1-.25.67 7.71 7.71 0 0 1-.65.63 6.2 6.2 0 0 0-.48.43 2.93 2.93 0 0 0-.45.54 2.55 2.55 0 0 0-.33.66 2.62 2.62 0 0 0-.13.83v.35a.24.24 0 0 0 0 .12.35.35 0 0 0 .17.17l.12 0h1.71l.12 0a.23.23 0 0 0 .1-.07.21.21 0 0 0 .06-.1.27.27 0 0 0 0-.12V10.3a1 1 0 0 1 .26-.7q.27-.28.66-.63a5.79 5.79 0 0 0 .51-.48 4.51 4.51 0 0 0 .48-.6 2.56 2.56 0 0 0 .36-.72 2.81 2.81 0 0 0 .14-1A2.66 2.66 0 0 0 14.74 5Z"/><path fill="#fff" d="M12.38 12.15H10.5l-.12 0a.34.34 0 0 0-.18.29v1.82a.36.36 0 0 0 .08.23.23.23 0 0 0 .1.07l.12 0h1.88a.24.24 0 0 0 .12 0 .26.26 0 0 0 .11-.07.36.36 0 0 0 .07-.1.28.28 0 0 0 0-.13V12.46a.27.27 0 0 0 0-.12.61.61 0 0 0-.07-.1.32.32 0 0 0-.23-.09ZM6.79 12.15H4.91l-.12 0a.34.34 0 0 0-.18.29v1.82a.36.36 0 0 0 .08.23.23.23 0 0 0 .1.07l.12 0H6.79a.24.24 0 0 0 .12 0A.26.26 0 0 0 7 14.51a.36.36 0 0 0 .07-.1.28.28 0 0 0 0-.13V12.46a.27.27 0 0 0 0-.12.61.61 0 0 0-.07-.1.32.32 0 0 0-.21-.09ZM8.39 4A3.76 3.76 0 0 0 7.3 3.48a4.07 4.07 0 0 0-1.2-.19A3.92 3.92 0 0 0 4.92 4a5.87 5.87 0 0 0-.9.37 3.37 3.37 0 0 0-.55.38l-.21.19a.32.32 0 0 0 0 .41l1 1.2a.26.26 0 0 0 .2.12.48.48 0 0 0 .24-.06l.11-.08a2.9 2.9 0 0 1 .29-.19l.4-.17A1.66 1.66 0 0 1 6 5.56a1.1 1.1 0 0 1 .72.24.72.72 0 0 1 .23.26A.77.77 0 0 1 7 6.4a1 1 0 0 1-.26.67 7.6 7.6 0 0 1-.64.63 6.28 6.28 0 0 0-.49.43 2.93 2.93 0 0 0-.45.54 2.72 2.72 0 0 0-.33.66 2.62 2.62 0 0 0-.13.83v.35a.43.43 0 0 0 0 .12.39.39 0 0 0 .08.1.18.18 0 0 0 .1.07.21.21 0 0 0 .12 0H6.72l.12 0a.23.23 0 0 0 .1-.07.36.36 0 0 0 .07-.1A.5.5 0 0 0 7 10.3a1 1 0 0 1 .27-.7A8 8 0 0 1 8 9c.18-.15.35-.31.52-.48A7 7 0 0 0 9 7.89a3.23 3.23 0 0 0 .36-.72 3.07 3.07 0 0 0 .13-1A2.66 2.66 0 0 0 9.15 5 2.58 2.58 0 0 0 8.39 4Z"/></svg>mistakes</span>.</h3>
             <p class="s1sub">Every move gets reviewed &mdash; your slips named in plain words, then the stronger move you missed is shown right on the board.</p>
           </div>
-          <div class="s1right" inert aria-hidden="true">
-            <div class="engwin r2win" id="r2Win">
+          <div class="s1right">
+            <div class="engwin r2win" id="r2Win" inert aria-hidden="true">
               <div class="engbar">
                 <span class="engdots"><i></i><i></i><i></i></span>
                 <div class="engurl">
                   <svg class="englock" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h8V8a4 4 0 0 0-8 0v2z"/></svg>
-                  <span>your game &middot; review</span>
+                  <span>game review &middot; demo</span>
                 </div>
               </div>
               <div class="engbody">
@@ -178,27 +178,20 @@
                     </div>
                     <div class="rev-card-body" id="s4CardBody">
                       <span class="rev-idle" id="s4Idle">Following the moves&hellip;</span>
-                      <span class="rev-analysing hide" id="s4Analysing"><span class="cc-spin"></span>Analysing&hellip;</span>
+                      <span class="rev-analysing hide" id="s4Analysing"><span class="cc-spin"></span>Analyzing&hellip;</span>
                       <div class="engskel" id="s4Skel"><i></i><i></i><i></i></div>
                       <span class="rev-text" id="s4Text"></span><span class="rev-caret" id="s4Caret"></span>
                       <span class="s4-strikeline" id="s4Strike"></span>
                     </div>
                     <button class="s4-showbtn" id="s4ShowBtn" type="button"><span class="s4-showbtn-ico">★</span>Show best move</button>
-                    <button class="s4-nextbtn" id="s4NextBtn" type="button"><span class="s4-nextbtn-ico">◂</span>Back to game analysis</button>
                   </div>
                   <div class="engcard engml">
                     <div class="engcard-h">Moves</div>
                     <div class="ml-list" id="s4Movelog"></div>
                   </div>
                   <div class="engcard r2graph">
-                    <div class="engcard-h">Eval history</div>
-                    <svg class="rev-graph" id="s4Graph" viewBox="0 0 100 36" preserveAspectRatio="none">
-                      <defs><linearGradient id="s4GraphGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#81b64c" stop-opacity="0.45"/><stop offset="1" stop-color="#81b64c" stop-opacity="0"/></linearGradient></defs>
-                      <line class="rev-graph-mid" x1="0" y1="18" x2="100" y2="18"/>
-                      <path class="rev-graph-fill" id="s4GraphFill" d=""/>
-                      <polyline class="rev-graph-line" id="s4GraphLine" points=""/>
-                      <circle class="rev-graph-dot" id="s4GraphDot" cx="0" cy="18" r="2.5" opacity="0"/>
-                    </svg>
+                    <div class="engcard-h">White’s score · depth 16</div>
+                    <div id="s4Score">White to move</div>
                   </div>
                   <svg class="fakecursor s4-cursor" id="s4Cursor" viewBox="0 0 24 24"><path d="M5 3l14 7-6 1.5L10 18 5 3z" fill="#fff" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg>
                 </div>
@@ -266,13 +259,13 @@
             <h3 class="s1title">Stockfish in your browser.</h3>
             <p class="s1sub">Stockfish compares the moves you played with its top choices. The engine runs locally, so you can analyze a pasted PGN without uploading the game.</p>
           </div>
-          <div class="s1right" inert aria-hidden="true">
-            <div class="engwin" id="engWin">
+          <div class="s1right">
+            <div class="engwin" id="engWin" inert aria-hidden="true">
               <div class="engbar">
                 <span class="engdots"><i></i><i></i><i></i></span>
                 <div class="engurl">
                   <svg class="englock" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h8V8a4 4 0 0 0-8 0v2z"/></svg>
-                  <span>your device · offline</span>
+                  <span>local engine · demo</span>
                 </div>
               </div>
               <div class="engbody">
@@ -300,7 +293,7 @@
                     <div class="rev-card-head" id="engCardHead">
                       <img class="rev-card-ico" src="./icons/best.svg" alt="best"/>
                       <span class="rev-card-title">Best move</span>
-                      <span class="rev-card-move"><piece class="rev-mv-ico white knight"></piece>Nxf7</span>
+                      <span class="rev-card-move"><piece class="rev-mv-ico white knight"></piece>xf7</span>
                     </div>
                     <div class="rev-card-body">
                       <div class="engskel" id="engSkel"><i></i><i></i><i></i><i></i></div>
@@ -310,16 +303,16 @@
                   <div class="engcard engml">
                     <div class="engcard-h">Moves</div>
                     <div class="ml-list">
-                      <div class="ml-row"><span class="ml-num">13</span><span class="ml-w"><piece class="ml-pico white knight"></piece>g5</span><span class="ml-b">d5</span></div>
-                      <div class="ml-row"><span class="ml-num">14</span><span class="ml-w">exd5</span><span class="ml-b cur"><piece class="ml-pico black knight"></piece>xd5</span></div>
+                      <div class="ml-row"><span class="ml-num">4</span><span class="ml-w"><piece class="ml-pico white knight"></piece>g5</span><span class="ml-b">d5</span></div>
+                      <div class="ml-row"><span class="ml-num">5</span><span class="ml-w">exd5</span><span class="ml-b cur"><piece class="ml-pico black knight"></piece>xd5</span></div>
                     </div>
                   </div>
                   <div class="engcard enggraph">
+                    <div class="engcard-h">Score by search depth</div>
                     <svg viewBox="0 0 200 56" preserveAspectRatio="none" aria-hidden="true">
                       <defs><linearGradient id="engGraphGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe06a" stop-opacity="0.42"/><stop offset="1" stop-color="#8fe06a" stop-opacity="0"/></linearGradient></defs>
-                      <polygon class="engarea" points="0,30 28,26 56,32 84,20 112,28 140,14 168,22 200,10 200,56 0,56"></polygon>
-                      <polyline points="0,30 28,26 56,32 84,20 112,28 140,14 168,22 200,10"></polyline>
-                      <circle cx="200" cy="10" r="3.2" fill="#8fe06a"></circle>
+                      <polygon class="engarea" id="engGraphArea"></polygon>
+                      <polyline id="engGraphLine"></polyline>
                     </svg>
                   </div>
                 </div>
@@ -330,9 +323,7 @@
   <canvas class="gear-canvas gear-front" aria-hidden="true"></canvas>
 </section>
 
-<!-- Beat 2 — LAYOUT E · THEATER: centered header + the "number → reason" cinematic.
-     The 960×540 stage's DOM + timeline are built entirely by number-to-reason.js (self-contained,
-     its own IntersectionObserver). The code IS the source of truth (rev 4). -->
+<!-- Source walkthrough and replay, driven by number-to-reason.js. -->
 <section class="sec s1sec" data-step="8">
 <div class="s1step hiw2 lay-theater" data-step="8">
           <div class="cv-top">
@@ -340,7 +331,7 @@
             <h3 class="wd-title">How we process Stockfish’s output.</h3>
           </div>
           <div class="cv-stage">
-            <div class="n2r-fit" id="n2rFit"><div class="n2r-stage" id="n2rStage" role="img" aria-label="StockThink turns raw Stockfish output into one plain-English reason"></div></div>
+            <div class="n2r-fit" id="n2rFit"><div class="n2r-stage" id="n2rStage" role="img" aria-label="VS Code recording and chess replay. After Nf6, Qxf7 is mate because the bishop on c4 guards f7. Playing Qe7 instead allows the queen to recapture."></div></div>
           </div>
         </div>
 </section>
@@ -369,7 +360,7 @@
   <div class="meta br">Powered by analysis<br>Move by move</div>
 </footer>
 
-<div class="s1rail" id="s1rail">
+<div class="s1rail" id="s1rail" aria-hidden="true">
   <div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
 </div>
 

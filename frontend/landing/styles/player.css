@@ -1,0 +1,86 @@
+/* The scene and its transport stay in one column, so expanding a panel
+   never moves the seek bar out from under the user's pointer. */
+.demo-host { position: relative; isolation: isolate; min-width: 0; pointer-events: auto; }
+.demo-host > [inert] { user-select: none; }
+.demo-host > .n2r-fit { flex-shrink: 0; }
+.lay-theater .cv-stage.demo-host { flex-direction: column; }
+.demo-host .reel-reset, .demo-host .reel-reset * { transition: none !important; animation: none !important; }
+.demo-controls {
+  --played: 0%;
+  --accent: var(--ink);
+  position: relative; z-index: 6;
+  display: flex; align-items: center; gap: 4px; max-width: 100%;
+  flex: 0 0 44px; height: 44px; margin-top: 8px; padding-inline: 1px;
+  color: var(--ink); white-space: nowrap; opacity: .48;
+  font: 500 12px/1.2 'Inter', sans-serif; font-variant-numeric: tabular-nums;
+  transition: opacity .18s ease; pointer-events: auto;
+}
+.demo-host:hover .demo-controls, .demo-controls:focus-within, .demo-controls.paused { opacity: 1; }
+.demo-controls :is(button,a) {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; min-width: 36px; border-radius: 9px;
+  background: none; color: inherit; border: 0; padding: 0; text-decoration: none;
+  font: inherit; cursor: pointer; transition: background .16s ease;
+}
+.demo-controls :is(button,a):hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.demo-controls :is(button,a):active { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.demo-controls button[hidden] { display: none; }
+.demo-controls button[data-action="speed"] { font-weight: 600; }
+.demo-controls a { padding-inline: 10px; gap: 5px; }
+.demo-controls a svg { width: 14px; height: 14px; }
+.demo-controls .demo-time { margin-inline: 5px; font-size: 11px; letter-spacing: .015em; }
+.demo-controls input {
+  flex: 1 1 90px; width: 0; min-width: 32px; min-height: 36px; margin-inline: 6px;
+  appearance: none; cursor: pointer; color: var(--accent); border: 0; border-radius: 4px;
+  background: linear-gradient(to right, currentColor var(--played), color-mix(in srgb, currentColor 26%, transparent) var(--played)) left center / 100% 3px no-repeat;
+  touch-action: pan-y;
+}
+.demo-controls input:hover, .demo-controls input:focus-visible { background-size: 100% 5px; }
+.demo-controls input::-webkit-slider-thumb {
+  appearance: none; width: 11px; height: 11px; border-radius: 50%;
+  border: 0; background: currentColor; box-shadow: 0 1px 5px #0003;
+}
+.demo-controls input::-moz-range-thumb {
+  width: 11px; height: 11px; border-radius: 50%; border: 0; background: currentColor;
+}
+.demo-host:fullscreen {
+  display: flex; flex-direction: column; justify-content: safe center;
+  align-items: center !important; width: 100vw; height: 100dvh;
+  background: var(--bg); color: var(--ink); padding: 12px;
+  overflow: auto; filter: none !important; transform: none !important; opacity: 1 !important;
+}
+.demo-host:fullscreen .demo-controls { opacity: 1; }
+.demo-host:fullscreen > * { flex-shrink: 0; }
+.demo-host:fullscreen > .engwin { width: min(92vw, 860px); }
+.demo-host:fullscreen > .engwin .engboardwrap {
+  width: min(49vw, 63svh, 490px); height: auto; aspect-ratio: 1;
+}
+.demo-host:fullscreen .demo-stack, .demo-host:fullscreen .ccapp { width: min(700px, 96vw); }
+@media (hover:none) {
+  .demo-controls { opacity: .84; }
+  .demo-controls :is(button,a) { min-height: 40px; }
+}
+@media (max-width:650px), (max-height:570px) {
+  .demo-controls { margin-top: 3px; gap: 1px; padding: 0; }
+  .demo-controls .demo-time { font-size: 10px; margin-inline: 4px; }
+  .demo-controls button, .demo-controls a { min-width: 32px; padding: 0; }
+  .demo-controls a span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .demo-controls a svg { width: 17px; height: 17px; }
+  .demo-controls input { margin-inline: 6px; }
+}
+@media (max-width:365px) {
+  .demo-host .demo-controls button[data-action="restart"] { display: none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .demo-controls, .demo-controls * { transition: none !important; }
+}
+
+/* The landing page frame takes up the outside edge of a phone screen. */
+.demo-host > [inert], .demo-host > .n2r-fit { cursor: pointer; }
+.cv-stage .demo-controls { max-width: calc(100% - 32px); }
+@container (width >= 530px) {
+  .demo-host:fullscreen > .engwin .engside { height: auto; }
+}
+@container (width < 530px) {
+  .demo-host:fullscreen > .engwin .engboardwrap { width: min(100%, 53svh); }
+}

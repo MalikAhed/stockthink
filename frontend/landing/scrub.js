@@ -1,20 +1,5 @@
-// ===== scrub.js — DEV-only universal animation scrubber =====
-// ONE control surface for EVERY animation on the page, so the exact wrong frame can be
-// found and reported. Tree-shaken from prod (`import.meta.env.DEV` is statically false in
-// the build), so nothing here ships.
-//
-// Two animation kinds live on this page, and this module makes BOTH fully frame-seekable
-// behind one interface (a "transport"):
-//   • setTimeout pipelines (engine demo, number→reason, the step demos) — NOT natively
-//     seekable. The `Reel` below turns them into a seekable timeline: it runs the SAME
-//     schedule against a VIRTUAL clock, so seeking forward fires the keyframes up to t, and
-//     seeking back rewinds to a clean state and replays up to t. Every DOM mutation is a
-//     keyframe → every frame is reproducible.
-//   • a GSAP timeline (the coach cinematic) — already seekable; `gsapTransport` adapts it.
-//
-// A `Scrubber` is the shared bar UI; point it at any transport. The OLD per-animation
-// scrubbers (coach's buildScrubber, sections' buildReviewScrub DOM-snapshot recorder) are
-// deleted in favour of this.
+// Virtual clock for the public demos and the finer-grained editor controls.
+import './styles/player.css';
 import gsap from 'gsap';
 
 // ---------------------------------------------------------------------------------------
@@ -54,7 +39,7 @@ export class Reel {
     this._measuring = false;
     this._kfset = null;
     this._tickCbs = new Set();
-    this._cssScope = null; this._anims = new Map();   // CSS-animation coupling (DEV scrub only)
+    this._cssScope = null; this._anims = new Map();
   }
 
   // ---- registration (called from build() and from inside firing keyframes) ----
@@ -103,7 +88,9 @@ export class Reel {
         if (iv.alive) iv.nextT += iv.delay;
         if (!iv.alive) { const k = this._intervals.indexOf(iv); if (k >= 0) this._intervals.splice(k, 1); }
       }
-      if (this._cssScope && !this._measuring) this._capture();   // tag CSS anims with the vt they were born
+      // Typewriter and numeric intervals change text only. Querying the
+      // subtree on every character forces a synchronous layout during seeks.
+      if (this._cssScope && !this._measuring && (nextQ <= nextI || !iv.alive)) this._capture();
     }
     this.vt = target;
     if (this._cssScope && !this._measuring) this._syncCss();     // freeze/seek CSS anims to the reel clock
@@ -112,10 +99,19 @@ export class Reel {
   rewind() {
     this._playing = false; if (this._raf) cancelAnimationFrame(this._raf); this._raf = null;
     this.vt = 0; this._lastFiredT = 0; this._holdStart = null;
-    this._queue = []; this._intervals = []; this._labels = []; this._anims.clear();
+    this._queue = []; this._intervals = []; this._labels = [];
+    for (const animation of this._anims.keys()) animation.cancel();
+    this._anims.clear();
+    this._cssScope?.classList.add('reel-reset');
     if (this._resetFn) this._resetFn();
     if (this._buildFn) this._buildFn(this);   // re-seed the top-level keyframes at vt=0
-    if (this._cssScope && !this._measuring) { this._capture(); this._syncCss(); }
+    if (this._cssScope && !this._measuring) {
+      // Commit the reset before allowing transitions to start again.
+      void this._cssScope.offsetWidth;
+      this._cssScope.classList.remove('reel-reset');
+      this._capture();
+      this._syncCss();
+    }
     if (!this._measuring) this._emit();        // don't recurse into _refresh→duration() mid-measure
     return this;
   }
@@ -124,7 +120,7 @@ export class Reel {
     this._measuring = true; this._kfset = new Set();
     this.rewind();                          // clean + re-seed
     this._step(this._cap);                  // run the whole schedule in virtual time
-    this._dur = Math.max(1, this._lastFiredT);
+    this._dur = Math.max(1, this._lastFiredT + 550);
     this._keyframes = this._kfset ? [...this._kfset].sort((a, b) => a - b) : [];
     this._measuring = false; this._kfset = null;
     this.rewind();                          // leave it clean at t=0
@@ -144,20 +140,33 @@ export class Reel {
   claim() { if (!this.claimed) { this.claimed = true; if (this._onClaim) this._onClaim(); } }
 
   // ---- CSS-animation coupling: make CSS transitions/keyframes seek with the reel, not the wall clock ----
-  // (opt-in via attachCss(scopeEl); DEV scrub only). Every CSS animation/transition under the scope is
+  // (opt-in via attachCss(scopeEl)). Every CSS animation/transition under the scope is
   // paused and its currentTime is driven from the virtual clock, offset by the vt it first appeared at.
   attachCss(el) { this._cssScope = el || null; return this; }
   _capture() {
     let list; try { list = this._cssScope.getAnimations({ subtree: true }); } catch (e) { return; }
-    for (const a of list) { if (!this._anims.has(a)) { this._anims.set(a, this.vt); try { a.pause(); } catch (e) {} } }
+    for (const a of list) {
+      if (!this._anims.has(a)) {
+        const end = a.effect?.getComputedTiming?.().endTime ?? Infinity;
+        this._anims.set(a, { birth: this.vt, end, done: false });
+        a.pause();
+      }
+    }
   }
   _syncCss() {
-    for (const [a, birth] of this._anims) {
+    for (const [a, timing] of this._anims) {
+      if (timing.done) continue;
       try {
-        const ct = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming() : null;
-        const end = ct && isFinite(ct.endTime) ? ct.endTime : null;
-        let v = this.vt - birth; if (v < 0) v = 0; if (end != null && v > end) v = end;
-        a.currentTime = v;
+        if (a.playState === 'idle' || !a.effect?.target?.isConnected) {
+          this._anims.delete(a);
+          continue;
+        }
+        const elapsed = Math.max(0, this.vt - timing.birth);
+        const v = Math.min(timing.end, elapsed);
+        if (a.currentTime !== v) a.currentTime = v;
+        // A backward seek rewinds and rebuilds all CSS effects. Until then
+        // the final state stays painted without touching the animation again.
+        timing.done = elapsed >= timing.end;
       } catch (e) {}
     }
   }
@@ -165,6 +174,7 @@ export class Reel {
   seek(ms) {
     const d = this.duration();
     ms = Math.max(0, Math.min(d, ms));
+    this._holdStart = null;
     if (ms < this.vt) this.rewind();
     this._step(ms);
     this._emit();
@@ -172,13 +182,14 @@ export class Reel {
   }
 
   play() {
+    if (this._playing) return this;
     const d = this.duration();
     if (this.vt >= d - 1) this.rewind();
     this._playing = true;
     this._last = performance.now();
     const tick = (now) => {
       if (!this._playing) return;
-      const dt = (now - this._last) * this.speed; this._last = now;
+      const dt = Math.max(0, now - this._last) * this.speed; this._last = now;
       const dur = this.duration();
       let nt = this.vt + dt;
       if (nt >= dur) {
@@ -376,5 +387,228 @@ export class Scrubber {
     this.timeEl.textContent = `${(t / 1000).toFixed(2)} / ${(d / 1000).toFixed(2)}s`;
     this.labelEl.textContent = this.t.labelAt(t);
     this.playBtn.textContent = this.t.paused() ? '▶' : '⏸';
+  }
+}
+
+// Local controls share the reel's clock. Each player owns its listeners so
+// scrolling across two sections never gives the same keystroke to both.
+const icons = {
+  play: '<path d="M6 4.5v15L19 12z" fill="currentColor"/>',
+  pause: '<path d="M6 5h3.5v14H6zm8.5 0H18v14h-3.5z" fill="currentColor"/>',
+  restart: '<path d="M3.5 11a8.5 8.5 0 1 1 2 7M3.5 5.5V11H9"/>',
+  expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+  shrink: '<path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/>',
+  link: '<path d="M5 19 19 5M7 5h12v12"/>',
+};
+const glyph = name => '<svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">' + icons[name] + '</svg>';
+const clock = ms => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+
+export class DemoPlayer {
+  constructor(reel, stage, { label, description, scope = stage, autoplay = false, link } = {}) {
+    const host = stage.parentElement;
+    host.classList.add('demo-host');
+    const bar = document.createElement('div');
+    bar.className = 'demo-controls';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', label + ' demo controls');
+    bar.innerHTML =
+      '<button type="button" data-action="toggle"></button>' +
+      '<button type="button" data-action="restart" aria-label="Restart demo" title="Restart demo">' + glyph('restart') + '</button>' +
+      '<input type="range" aria-label="Seek in demo" min="0" max="1000" step="1" value="0">' +
+      '<span class="demo-time" aria-hidden="true"></span>' +
+      '<button type="button" data-action="speed">1×</button>';
+    stage.after(bar);
+    if (description) {
+      const caption = document.createElement('span');
+      caption.id = stage.id + '-caption';
+      caption.hidden = true;
+      caption.textContent = description;
+      bar.after(caption);
+      bar.setAttribute('aria-describedby', caption.id);
+    }
+    const toggle = bar.querySelector('[data-action="toggle"]');
+    const speed = bar.querySelector('[data-action="speed"]');
+    const range = bar.querySelector('input');
+    const stamp = bar.querySelector('.demo-time');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const describe = (button, text) => {
+      button.title = text;
+      button.setAttribute('aria-label', text);
+    };
+    if (link) {
+      const open = document.createElement('a');
+      open.href = link.href;
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      open.innerHTML = glyph('link');
+      open.prepend(document.createElement('span'));
+      open.firstElementChild.textContent = link.label;
+      describe(open, link.label + ' (opens in a new tab)');
+      bar.append(open);
+    }
+
+    if (document.fullscreenEnabled && host.requestFullscreen) {
+      const expand = document.createElement('button');
+      expand.type = 'button';
+      function reflectScreen() {
+        const full = document.fullscreenElement === host;
+        describe(expand, full ? 'Exit fullscreen' : 'Enter fullscreen');
+        expand.innerHTML = glyph(full ? 'shrink' : 'expand');
+      }
+      document.addEventListener('fullscreenchange', reflectScreen);
+      expand.addEventListener('click', async () => {
+        try {
+          if (document.fullscreenElement === host) await document.exitFullscreen();
+          else await host.requestFullscreen();
+        } catch {
+          // Embedding pages can forbid fullscreen even when the API exists.
+          expand.hidden = true;
+        }
+      });
+      reflectScreen();
+      bar.append(expand);
+    }
+
+    // Match the demo width, including a scaled presentation stage.
+    const sizeBar = () => {
+      const width = scope.getBoundingClientRect().width || stage.offsetWidth;
+      bar.style.width = Math.round(width) + 'px';
+    };
+    new ResizeObserver(sizeBar).observe(stage);
+    sizeBar();
+    reel.attachCss(scope);
+    let duration = 0;
+    let visible = false;
+    let autoResume = false;
+    let seeking = false;
+    let previousState;
+    let previousSecond = -1;
+    let pending = 0;
+    let queuedTime = 0;
+    function update() {
+      const paused = reel.paused();
+      const elapsed = reel.time();
+      const state = paused ? (duration && elapsed >= duration ? 'restart' : 'play') : 'pause';
+      if (state !== previousState) {
+        describe(toggle, state === 'play' ? 'Play demo' : state === 'pause' ? 'Pause demo' : 'Replay demo');
+        toggle.innerHTML = glyph(paused ? 'play' : 'pause');
+        bar.classList.toggle('paused', paused);
+        previousState = state;
+      }
+      if (!duration || seeking || (range.valueAsNumber === Math.round(elapsed) && previousSecond >= 0)) return;
+      range.value = Math.round(elapsed);
+      bar.style.setProperty('--played', (elapsed / duration * 100).toFixed(2) + '%');
+      if (Math.floor(elapsed / 1000) !== previousSecond) {
+        previousSecond = Math.floor(elapsed / 1000);
+        stamp.textContent = clock(elapsed) + ' / ' + clock(duration);
+        range.setAttribute('aria-valuetext', clock(elapsed) + ' of ' + clock(duration));
+      }
+    }
+    function prepare() {
+      if (duration) return;
+      duration = reel.duration();
+      range.max = duration;
+      update();
+    }
+    function control() {
+      prepare();
+      reel.claim();
+      autoResume = false;
+    }
+    const flush = () => {
+      cancelAnimationFrame(pending);
+      pending = 0;
+      reel.seek(queuedTime);
+    };
+    function finishSeek() {
+      if (pending) flush();
+      seeking = false;
+      update();
+    }
+    function playPause() {
+      control();
+      finishSeek();
+      reel.toggle();
+    }
+    toggle.addEventListener('click', playPause);
+    bar.querySelector('[data-action="restart"]').addEventListener('click', () => {
+      control();
+      finishSeek();
+      reel.rewind().play();
+    });
+    range.addEventListener('pointerdown', event => {
+      range.setPointerCapture(event.pointerId);
+      control();
+      seeking = true;
+      reel.pause();
+    });
+    range.addEventListener('input', () => {
+      queuedTime = Number(range.value);
+      control();
+      seeking = true;
+      reel.pause();
+      if (!pending) pending = requestAnimationFrame(flush);
+      bar.style.setProperty('--played', (queuedTime / duration * 100).toFixed(2) + '%');
+      stamp.textContent = clock(queuedTime) + ' / ' + clock(duration);
+      range.setAttribute('aria-valuetext', clock(queuedTime) + ' of ' + clock(duration));
+      previousSecond = -1;
+    });
+    for (const event of ['change', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur'])
+      range.addEventListener(event, finishSeek);
+    const speeds = [1, 1.5, 2, 0.5];
+    describe(speed, 'Playback speed, 1×');
+    speed.addEventListener('click', () => {
+      reel.speed = speeds[(speeds.indexOf(reel.speed) + 1) % speeds.length];
+      speed.textContent = reel.speed + '×';
+      describe(speed, 'Playback speed, ' + speed.textContent);
+    });
+    range.addEventListener('keydown', event => {
+      if (event.key === ' ') {
+        event.preventDefault();
+        playPause();
+        return;
+      }
+      prepare();
+      const targets = {
+        ArrowLeft: reel.time() - 1000, ArrowRight: reel.time() + 1000,
+        ArrowDown: reel.time() - 1000, ArrowUp: reel.time() + 1000,
+        Home: 0, End: duration,
+      };
+      if (!Object.hasOwn(targets, event.key)) return;
+      event.preventDefault();
+      control();
+      finishSeek();
+      reel.pause().seek(targets[event.key]);
+    });
+    host.addEventListener('click', event => {
+      if (bar.contains(event.target) || event.target.closest('a,button,input,[role=button]')) return;
+      const rect = stage.getBoundingClientRect();
+      if (event.clientX >= rect.left && event.clientX <= rect.right &&
+          event.clientY >= rect.top && event.clientY <= rect.bottom) playPause();
+    });
+    reel.onTick(update);
+    update();
+
+    function sync() {
+      if (document.hidden || !visible) {
+        if (!reel.paused()) { autoResume = true; reel.pause(); }
+        return;
+      }
+      prepare();
+      if (autoResume || (autoplay && !reel.claimed && !reduced.matches)) {
+        autoResume = false;
+        reel.play();
+      } else if (autoplay && !reel.claimed && reduced.matches) reel.seek(duration);
+      update();
+    }
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.35;
+      sync();
+    }, { threshold: [0, 0.35] }).observe(stage);
+    document.addEventListener('visibilitychange', sync);
+    reduced.addEventListener('change', () => {
+      if (reduced.matches) { autoResume = false; reel.pause(); }
+      sync();
+    });
   }
 }
