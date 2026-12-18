@@ -278,3 +278,25 @@ describe('composeComment — good moves (purpose)', () => {
     assertNoEvalSpeak(c.text + ' ' + (c.more ?? ''));
   });
 });
+
+describe('draw rules in commentary', () => {
+  it.each([
+    ['threefold', 'at least three times'],
+    ['fivefold', 'five times'],
+    ['fifty-move', '50 moves'],
+    ['seventy-five-move', '75 moves'],
+  ] as const)('makes a final %s draw explicit without suggesting more play', (drawReason, phrase) => {
+    const report = move({ drawReason, facts: [{ kind: 'wins_tempo', target: { role: 'bishop', square: 'c3' } }] });
+    const c = composeComment(report);
+    expect(c.text).toContain(phrase);
+    expect(c.text).not.toContain('bishop');
+    expect(c.chips).toEqual([]);
+  });
+
+  it.each(['threefold', 'fifty-move'] as const)('does not end the game when %s is optional', claimableDraw => {
+    const c = composeComment(move({ claimableDraw }));
+    expect(c.text).toContain('Black can claim a draw');
+    expect(c.text).toContain('or play on');
+    expect(c.chips.length).toBeGreaterThan(0);
+  });
+});

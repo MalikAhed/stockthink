@@ -61,16 +61,19 @@ export function classifyMove(
   const matedSoon = afterMate !== undefined && Math.sign(afterMate) === against;
   if (matedSoon && !m.wasBest && drop <= 5) return 'inaccuracy';
   // Named openings include unsound gambits and traps, not just sound moves.
-  if (isBook && drop <= 5) return 'book';
+  if (isBook && !m.drawReason && !m.claimableDraw && drop <= 5) return 'book';
   const afterPov = povPercent(m.color, m.winPercentAfter);
   const beforePov = povPercent(m.color, winPercent(m.evalBefore));
 
-  // Brilliant: real sacrifice, (near-)best, and the mover is still OK after.
-  if (has(facts, 'sacrifice') && (m.wasBest || drop <= 2) && afterPov >= 40 && beforePov < 95)
+  // A top candidate gets zero loss for accuracy, but that must not mask a
+  // contradiction between searches when handing out exceptional labels.
+  const supported = !m.drawReason && !m.claimableDraw && !matedSoon &&
+    beforePov - afterPov <= 5 && drop <= 2;
+  if (supported && has(facts, 'sacrifice') && afterPov >= 40 && beforePov < 95)
     return 'brilliant';
 
   // Great: found the only good move in a critical position.
-  if (has(facts, 'only_move') && drop <= 2) return 'great';
+  if (supported && m.wasBest && afterPov >= 30 && has(facts, 'only_move')) return 'great';
 
   // Miss: a concrete winning resource existed and was let go (shown instead
   // of inaccuracy/mistake when the player is still not lost).

@@ -148,3 +148,99 @@ it('explains the blockers on the c-file instead of unrelated central control (01
   expect(text).toContain('After f5, the pawn on c3 and the knight on c6 still block the queen’s path to c8');
   expect(text).not.toContain('controls e4');
 });
+
+describe('verified coaching on practical mistakes', () => {
+  it('uses the actual three captures on c3 from either side of the exchange', () => {
+    const pgn = '[FEN "r3r1k1/p4ppp/5q2/2p5/3p2Q1/3P4/PPP2PPP/R4RK1 w - - 0 16"]\n\n16. c3';
+    const loses = review(pgn, ['f1e1'], ['d4c3', 'b2c3', 'f6c3']);
+    const takes = review(pgn + ' dxc3', ['d4c3'], ['b2c3', 'f6c3'], { cp: 0 });
+    for (const m of [loses, takes]) {
+      const { text } = composeComment(m);
+      expect(text).toMatch(/dxc3.*bxc3.*Qxc3.*pawn/);
+      expect(text).not.toMatch(/simply takes|without giving up|free pawn/);
+    }
+  });
+
+  it('distinguishes en passant from attacking another pawn', () => {
+    const pgn = '[FEN "r1b1r1k1/ppp2ppp/5q2/3P4/3p4/3P4/PPP1BPPP/R2Q1RK1 b - - 3 12"]\n\n12... c5';
+    const allows = review(pgn, ['b7b6'], ['d5c6', 'f6c6'], { cp: 300 });
+    const takes = review(pgn + ' 13. dxc6', ['d5c6'], ['f6c6'], { cp: 0 });
+    for (const m of [allows, takes])
+      expect(composeComment(m).text).toContain('dxc6 takes the pawn on c5 en passant');
+  });
+
+  it('checks that the alternative leaves a blocker in the mating path (02e9J)', () => {
+    const move = review('[FEN "2rr2k1/1q1nbppp/3pp3/1p2n3/1P1QPP2/4N1P1/PB2N1KP/2RR4 b - - 0 23"]\n\n23... Nc6',
+      ['c8a8'], ['d4g7'], { mate: 1 });
+    expect(composeComment(move).alternative).toContain('After Ra8, the knight on e5 blocks the queen on d4');
+  });
+
+  it('distinguishes a distant check from a queen left next to the enemy king (07IhE)', () => {
+    const move = review('[FEN "2Q5/1K2k2p/6p1/5p2/8/6PP/8/8 w - - 1 60"]\n\n60. Qd8+',
+      ['c8c7'], ['e7d8']);
+    expect(composeComment(move).alternative).toContain('queen on c7 is out of reach of the king on e7');
+  });
+
+  it('connects an absolute pin to the subsequent loss and verifies the castling defense', () => {
+    const move = review('[FEN "r2qk2r/pp3p2/1bpp3p/6pb/3pP3/1BP3BP/P2Q1PP1/1R2K2R w Kkq - 0 18"]\n\n18. cxd4',
+      ['e1h1'], ['b6a5', 'b3c2', 'a5d2', 'e1d2']);
+    const { reason, alternative } = composeComment(move);
+    expect(reason).toMatch(/Ba5 pins the queen on d2.*Bxd2\+/);
+    expect(alternative).toContain('O-O puts the king on g1');
+  });
+
+  it('does not hide mate in one behind a small win probability change', () => {
+    const move = review('1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. d3',
+      ['h5f7'], ['d7d6'], { cp: 0 });
+    const { text } = composeComment(move);
+    expect(text).toContain('Qxf7# would have ended the game immediately.');
+    expect(text).toContain('bishop on c4');
+  });
+});
+
+it('replays both sides of a two-move back-rank mate to locate a new block', () => {
+  const move = review('[FEN "r1br2k1/4bppp/5P2/1p6/p2p4/P6P/1PqNQPP1/R1B1R1K1 b - - 0 21"]\n\n21... Bxf6',
+    ['e7c5'], ['e2e8', 'd8e8', 'e1e8'], { mate: 2 });
+  expect(composeComment(move).alternative).toMatch(/After Bc5.*Rxe8\+.*check can be blocked with Bf8/);
+});
+
+it('explains the payoff of a missed attack even when both moves attack the same queen', () => {
+  const move = review('[FEN "rnb1k2r/pp3ppp/4p3/8/2Pq4/PQn5/5PPP/R1B1KBNR w KQkq - 0 11"]\n\n11. Be3',
+    ['g1f3', 'd4d1', 'b3d1', 'c3d1', 'e1d1'], ['d4f6', 'f1d3']);
+  expect(composeComment(move).alternative).toMatch(/Nf3 attacks the queen.*Qd1\+.*Kxd1 wins the knight/);
+});
+
+it('shows what the promoted pawn gains after the queen comes off', () => {
+  const move = review('[FEN "2R5/3P2k1/3r4/1K6/8/8/8/8 w - - 0 56"]\n\n56. d8=Q',
+    ['d7d8q'], ['d6d8', 'c8d8'], { cp: 450 });
+  expect(composeComment(move).text).toContain('The pawn has traded for a rook in this line.');
+});
+
+it('finds bishop development in a quiet alternative', () => {
+  const move = review('[FEN "r1b2rk1/ppp2ppp/5q2/3P4/3p4/3P4/PPP1BPPP/R2QK2R b KQ - 1 11"]\n\n11... Re8',
+    ['b7b6', 'e2f3', 'c8b7'], ['e1h1', 'c8d7'], { cp: 75 });
+  expect(composeComment(move).text).toContain('Re8 pins the bishop on e2, but O-O breaks the pin. b6 frees b7 for the bishop on c8');
+});
+
+it('distinguishes two branches where exactly the same recapture is legal', () => {
+  const move = review('[FEN "rn2kb1r/pp2qppp/2p2n2/4p1B1/2B1P3/1QN5/PPP2PPP/R3K2R b KQkq - 1 9"]\n\n9... b5',
+    ['e7c7'], ['c3b5', 'e7b4'], { cp: 80 });
+  const { reason, alternative } = composeComment(move);
+  expect(reason).toMatch(/Nxb5.*If cxb5.*Bxb5\+.*c6/);
+  expect(alternative).toMatch(/Qc7 keeps the pawn on b7.*Nb5 takes nothing.*cxb5/);
+});
+
+it('explains the queen exchange and the open file for the rook', () => {
+  const move = review('[FEN "r5k1/5p1p/6p1/p7/P2q4/8/5PPP/R2Q2K1 b - - 1 24"]\n\n24... Qe5',
+    ['d4d1', 'a1d1', 'a8c8'], ['g2g3', 'e5f6'], { cp: 75 });
+  expect(composeComment(move).text).toContain('Qxd1+ offers a queen trade. After Rxd1, Rc8 takes the open c-file.');
+});
+
+it.each([
+  ['8/5p2/p1k3p1/2Pb4/6K1/P3B3/5P1P/8 b - - 0 47', 'Ba2', 'd5a2', 'g4g5', 'a2d5'],
+  ['8/5p2/p1k3p1/2P3K1/8/P3B3/b4P1P/8 b - - 2 48', 'Bb3', 'a2b3', 'g5f6', 'c6d7'],
+  ['8/5p2/p1k2Kp1/2P5/8/Pb2B3/5P1P/8 b - - 4 49', 'Ba2', 'b3a2', 'f6e7', 'a2c4'],
+])('identifies the pawn held by the bishop after %s', (fen, san, uci, reply, next) => {
+  const move = review(`[FEN "${fen}"]\n\n${san}`, [uci], [reply, next], { cp: 0 });
+  expect(composeComment(move).text).toContain('guards f7');
+});

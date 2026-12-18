@@ -13,7 +13,7 @@ import type { NormalMove, Square } from 'chessops/types';
 import { opposite } from 'chessops/util';
 import { attacks } from 'chessops/attacks';
 import { attackersTo, isInBadSpot, PIECE_VALUES } from './board';
-import { forkTargets, isTrapped, mateThreat, pinRay, seeCapture, seeSquare } from './primitives';
+import { cheapestLegalCapture, forkTargets, isTrapped, mateThreat, pinRay, seeCapture, seeSquare } from './primitives';
 
 const after = (before: Chess, move: NormalMove): Chess => {
   const b = before.clone();
@@ -65,11 +65,17 @@ export function hangsPieces(before: Chess, move: NormalMove): Square[] {
 export function defendsHangingPieces(before: Chess, move: NormalMove): Square[] {
   const us = before.turn;
   const b = after(before, move);
+  // A check suspends otherwise legal captures. It does not establish that
+  // the checking piece actually protected a loose piece elsewhere.
+  if (b.isCheck()) return [];
+  const threat = before.clone();
+  threat.turn = opposite(us);
+  threat.epSquare = undefined;
   const out: Square[] = [];
   for (const sq of b.board[us]) {
     const piece = b.board.get(sq)!;
     if (piece.role === 'king' || sq === move.to) continue;
-    if (isInBadSpot(before.board, sq) && seeSquare(b, sq) === 0) out.push(sq);
+    if (seeSquare(threat, sq) > 0 && seeSquare(b, sq) === 0) out.push(sq);
   }
   return out;
 }
@@ -118,10 +124,10 @@ export function trapsPieces(before: Chess, move: NormalMove): Square[] {
 
 /* --------------------------------------------------------- captures ------ */
 
-/** Capture that wins the full victim value (nothing recaptures profitably). */
+/** A free capture offers no immediate recapture, even a speculative one. */
 export function capturesFreePiece(before: Chess, move: NormalMove): boolean {
   const victim = enemyValueAt(before, move.to);
-  return victim > 0 && seeCapture(before, move) >= victim;
+  return victim > 0 && !cheapestLegalCapture(after(before, move), move.to);
 }
 
 /** Capture of a piece worth more than the capturer. */
@@ -134,10 +140,7 @@ export function capturesHigherPiece(before: Chess, move: NormalMove): boolean {
 export function isTrade(before: Chess, move: NormalMove): boolean {
   const victim = enemyValueAt(before, move.to);
   if (!victim || victim !== valueAt(before, move.from)) return false;
-  if (seeCapture(before, move) < 0) return false;
-  const b = after(before, move);
-  for (const [, dests] of b.allDests()) if (dests.has(move.to)) return true;
-  return false;
+  return !move.promotion && seeCapture(before, move) === 0;
 }
 
 /** Capture moves available to the side to play that win material (SEE > 0). */

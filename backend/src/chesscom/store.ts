@@ -18,9 +18,9 @@ interface CachedReport {
   report: AnnotatedReport;
 }
 
-// Version three adds reply comparisons and updates the game accuracy model.
+// Version four tracks repetitions, draw claims and revised tactical evidence.
 // Incompatible entries age out through the ordinary size-based eviction policy.
-const REPORT_VERSION = 'v3:';
+const REPORT_VERSION = 'v4:';
 export const reportKey = (uuid: string, tier: Tier): string => `${REPORT_VERSION}${uuid}:${tier}`;
 
 const memory = new Map<string, CachedReport>();

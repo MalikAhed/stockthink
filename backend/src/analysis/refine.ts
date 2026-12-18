@@ -4,17 +4,20 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parseUci } from 'chessops/util';
 import type { PositionAnalysis } from '../engine/engine';
 import type { ParsedGame, Ply } from './pgn';
+import { legalMoves } from '../lesson';
 import { winPercentDrop } from './winprob';
 
 /** Spend at most two standard searches on suspect Quick verdicts. Look for
  * checks that seem to lose and for the same move scored very differently
- * before and after playing it. A forced mating reply needs no extra search. */
+ * before and after playing it. If the engine's top choice walks into a
+ * long mate, recheck the recommendation. Short mates are handled below. */
 export function checksToVerify(game: ParsedGame, analyses: PositionAnalysis[]): number[] {
   const candidates: { index: number; drop: number }[] = [];
   game.plies.forEach((ply, index) => {
     const before = analyses[index].lines[0];
     const after = analyses[index + 1].lines[0];
-    if (!before || !after || after.eval.mate !== undefined) return;
+    if (ply.drawReason || ply.claimableDraw || !before || !after) return;
+    if (after.eval.mate && (Math.abs(after.eval.mate) <= 2 || before.pvUci[0] !== ply.uci)) return;
     const drop = winPercentDrop(ply.color, before.eval, after.eval);
     if (drop <= 10) return;
     const played = analyses[index].lines.find(line => line.pvUci[0] === ply.uci);
@@ -34,6 +37,7 @@ export function reconcileMate(
   before: PositionAnalysis,
   after?: PositionAnalysis,
 ): PositionAnalysis {
+  if (ply.drawReason || ply.claimableDraw) return before;
   const first = before.lines[0];
   const reply = after?.lines[0];
   const mate = reply?.eval.mate;
@@ -42,12 +46,10 @@ export function reconcileMate(
   if (before.fen !== ply.fenBefore || after?.fen !== ply.fenAfter ||
       first?.pvUci[0] !== ply.uci || first.eval.mate === mate || before.lines.length < 2)
     return before;
-  const alternative = before.lines[1];
-  if (alternative.eval.mate !== undefined || !alternative.pvUci[0] || alternative.pvUci[0] === ply.uci) return before;
-  const board = Chess.fromSetup(parseFen(before.fen).unwrap()).unwrap();
+  const initial = Chess.fromSetup(parseFen(before.fen).unwrap()).unwrap();
+  const board = initial.clone();
   const played = parseUci(ply.uci);
-  const other = parseUci(alternative.pvUci[0]);
-  if (!played || !other || !board.isLegal(played) || !board.isLegal(other)) return before;
+  if (!played || !board.isLegal(played)) return before;
   board.play(played);
   if (makeFen(board.toSetup()) !== after.fen) return before;
   const plies = 2 * Math.abs(mate) - 1;
@@ -65,7 +67,22 @@ export function reconcileMate(
     board.play(move);
   }
   if (!board.isCheckmate()) return before;
+  // An interrupted search can miss the very same mate in another slot.
+  // Test every legal reply before presenting it as a safer defense.
+  const alternatives = before.lines.slice(1).filter(line => {
+    if (line.eval.mate !== undefined || !line.pvUci[0] || line.pvUci[0] === ply.uci) return false;
+    const other = parseUci(line.pvUci[0]);
+    if (!other || !initial.isLegal(other)) return false;
+    const candidate = initial.clone();
+    candidate.play(other);
+    return !legalMoves(candidate).some(answer => {
+      const finish = candidate.clone();
+      finish.play(answer);
+      return finish.isCheckmate();
+    });
+  });
+  if (!alternatives.length) return before;
   const refuted = { ...first, eval: { mate }, pvUci: [ply.uci, ...reply.pvUci.slice(0, plies)] };
-  const lines = [...before.lines.slice(1), refuted].map((line, i) => ({ ...line, multipv: i + 1 }));
+  const lines = [...alternatives, refuted].map((line, i) => ({ ...line, multipv: i + 1 }));
   return { ...before, lines, bestmoveUci: lines[0].pvUci[0], verification: 'forced-mate' };
 }

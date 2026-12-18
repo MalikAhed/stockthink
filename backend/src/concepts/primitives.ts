@@ -132,13 +132,18 @@ export function isTrapped(pos: Chess, square: Square): boolean {
   if (!piece || piece.role === 'pawn' || piece.role === 'king') return false;
   if (pos.turn !== piece.color) throw new Error('isTrapped requires the piece owner to move');
   if (pos.isCheck() || isPinned(pos.board, square)) return false;
-  if (!isInBadSpot(pos.board, square)) return false;
+  // A geometric attack by a pinned piece cannot establish a trap.
+  const threat = pos.clone();
+  threat.turn = opposite(pos.turn);
+  threat.epSquare = undefined;
+  if (seeSquare(threat, square) <= 0) return false;
   for (const to of pos.dests(square)) {
     const captured = pos.board.get(to);
     if (captured && PIECE_VALUES[captured.role] >= PIECE_VALUES[piece.role]) return false;
     const probe = pos.clone();
     probe.play({ from: square, to });
-    if (!isInBadSpot(probe.board, to)) return false;
+    const cost = captured ? PIECE_VALUES[captured.role] : 0;
+    if (seeSquare(probe, to) <= cost) return false;
   }
   return true;
 }

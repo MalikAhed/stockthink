@@ -8,14 +8,14 @@
  * No prose here, and no evals leak into facts except as mate distances and
  * the winDrop gates that decide whether "missed/refutation" facts apply.
  */
-import { Chess } from 'chessops/chess';
+import { Chess, normalizeMove } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, makeUci, opposite, parseUci } from 'chessops/util';
 import type { EvalScore } from '../analysis/winprob';
 import { winPercent } from '../analysis/winprob';
-import { compareBranches, sameCapture } from './contrast';
-import { avoidsMate, doubleAttack, sacrificeMate } from './continuation';
+import { captureSquare, compareBranches, sameCapture } from './contrast';
+import { acceptedSacrifice, avoidsMate, checkingRecapture, doubleAttack, exchangeSequence, sacrificeMate } from './continuation';
 import { attackersTo, attacks, isInBadSpot, PIECE_VALUES } from './board';
 import {
   blocksCheck,
@@ -367,10 +367,21 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   if (legalMoves === 1) return [{ kind: 'forced' }];
   if (after.isInsufficientMaterial()) return [{ kind: 'draws_material' }];
 
-  if (ctx.lines.length >= 2 && ctx.bestUci === playedUci) {
+  if (ctx.lines.length >= 2 && ctx.bestUci === playedUci && ctx.lines[0].pvUci[0] === playedUci) {
     const sign = mover === 'white' ? 1 : -1;
-    const gap = sign * (winPercent(ctx.lines[0].eval) - winPercent(ctx.lines[1].eval));
-    if (gap >= ONLY_MOVE_GAP) facts.push({ kind: 'only_move' });
+    const selected = makeUci(normalizeMove(before, move));
+    let runnerUp: number | undefined;
+    // Lines may be unsorted or repeat the same move (including the two
+    // encodings of castling). Only compare independent legal choices.
+    for (const line of ctx.lines.slice(1)) {
+      const alternative = line.pvUci[0] && parseUci(line.pvUci[0]);
+      if (!alternative || !before.isLegal(alternative) ||
+          makeUci(normalizeMove(before, alternative)) === selected) continue;
+      const score = sign * winPercent(line.eval);
+      runnerUp = runnerUp === undefined ? score : Math.max(runnerUp, score);
+    }
+    if (runnerUp !== undefined && sign * winPercent(ctx.lines[0].eval) - runnerUp >= ONLY_MOVE_GAP)
+      facts.push({ kind: 'only_move' });
   }
 
   // GM-1 (Think Like a Super-GM §4.1): the move was on the engine's own
@@ -391,7 +402,18 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   /* ---- what the played move achieves ----------------------------------- */
   const target = before.board.get(move.to);
   const victim = target && target.color !== mover ? target : undefined;
-  if (victim && capturesFreePiece(before, move))
+  const parsedReply = ctx.replyPv?.[0] ? parseUci(ctx.replyPv[0]) : undefined;
+  const replyMove = parsedReply && 'from' in parsedReply && after.isLegal(parsedReply)
+    ? parsedReply : undefined;
+  const taken = captureSquare(before, move);
+  if (taken !== undefined && taken !== move.to)
+    facts.push({ kind: 'en_passant', move: sanMove(before, move), victim: pieceOn(before, taken), forOpponent: false });
+  if (victim && ctx.winDrop < 5 && ctx.replyPv) {
+    const series = exchangeSequence(before, [playedUci, ...ctx.replyPv], false);
+    if (series) facts.push(series);
+  }
+  if (victim && capturesFreePiece(before, move) &&
+      (!replyMove || captureSquare(after, replyMove) === undefined))
     facts.push({ kind: 'wins_free_piece', victim: { role: victim.role, square: makeSquare(move.to) } });
   else if (victim && capturesHigherPiece(before, move))
     facts.push({
@@ -435,10 +457,13 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 
   if (blocksCheck(before, move)) facts.push({ kind: 'blocks_check' });
   if (isTrade(before, move)) facts.push({ kind: 'trade', piece: movedRole });
-  if (isSacrifice(before, move)) {
+  if (ctx.winDrop < 5 && isSacrifice(before, move) && acceptedSacrifice(before, after, move, ctx.replyPv)) {
     facts.push({ kind: 'sacrifice', piece: movedRole });
     const payoff = sacrificeMate(after, move, movedRole, ctx.replyPv);
     if (payoff) facts.push(payoff);
+  } else if (ctx.winDrop < 5 && replyMove && replyMove.to !== move.to) {
+    const check = checkingRecapture(before, after, move, movedRole);
+    if (check) facts.push(check);
   }
   if (!forkTargets.length) {
     const targets = doubleAttack(after, move);
@@ -457,10 +482,6 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   for (const f of positionalRegressions(before, move)) facts.push({ kind: 'regression', fact: f });
 
   /* ---- what the played move concedes ------------------------------------ */
-  const parsedReply = ctx.replyPv?.[0] ? parseUci(ctx.replyPv[0]) : undefined;
-  const replyMove = parsedReply && 'from' in parsedReply && after.isLegal(parsedReply)
-    ? parsedReply : undefined;
-
   const newMateAgainst = mateAgainst(mover, ctx.evalAfter);
   if (newMateAgainst !== null && mateAgainst(mover, ctx.evalBefore) === null)
     facts.push({
@@ -476,6 +497,15 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   const shared = replyMove && candidate && 'from' in candidate && before.isLegal(candidate) &&
     sameCapture(after, play(before, candidate), replyMove);
   const pickedUp = materialDiff(after.board, mover) - materialDiff(before.board, mover);
+  if (!shared && ctx.winDrop >= 5 && replyMove && ctx.replyPv) {
+    const square = captureSquare(after, replyMove);
+    if (square !== undefined && square !== replyMove.to)
+      facts.push({ kind: 'en_passant', move: sanMove(after, replyMove), victim: pieceOn(after, square), forOpponent: true });
+    if (square !== undefined && !pickedUp) {
+      const series = exchangeSequence(after, ctx.replyPv, true);
+      if (series) facts.push(series);
+    }
+  }
   const hung = hangsPieces(before, move);
   for (const sq of hung) {
     const capMove =
@@ -547,7 +577,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   }
 
   /* ---- quiet good move: explain it together with the engine's plan ------ */
-  if (ctx.winDrop < 5 && !facts.some(f => factPriority(f) <= 20)) {
+  if (ctx.winDrop < 5 && !facts.some(f => factPriority(f) < 20)) {
     const prep = preparedIdea(before, move, ctx.replyPv ?? ctx.lines.find(l => l.pvUci[0] === playedUci)?.pvUci.slice(1));
     if (prep) facts.push(prep);
   }
@@ -594,14 +624,18 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 
       const bestTarget = before.board.get(best.to);
       const bestVictim = bestTarget && bestTarget.color !== mover ? bestTarget : undefined;
-      if (ctx.winDrop >= MISS_GATE && bestVictim && capturesFreePiece(before, best))
+      const afterBest = play(before, best);
+      const bestReply = ctx.lines[0]?.pvUci[1];
+      const counter = bestReply && parseUci(bestReply);
+      const givesBack = counter && 'from' in counter && afterBest.isLegal(counter) &&
+        captureSquare(afterBest, counter) !== undefined;
+      if (ctx.winDrop >= MISS_GATE && bestVictim && !givesBack && capturesFreePiece(before, best))
         facts.push({
           kind: 'missed_free_piece',
           move: bestSan,
           victim: { role: bestVictim.role, square: makeSquare(best.to) },
         });
 
-      const afterBest = play(before, best);
       if (replyMove && newMateAgainst === 1 && missedMate === null) {
         const prevention = avoidsMate(before, after, best, replyMove);
         if (prevention) facts.push(prevention);
@@ -653,7 +687,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
         const ideas: MissedIdea[] = [];
         const movedRoleBest = before.board.get(best.from)!.role;
         // a sound non-free capture: the point was the exchange itself
-        if (bestVictim && seeSquare(afterBest, best.to) === 0)
+        if (bestVictim && isTrade(before, best))
           ideas.push({ what: 'trades', victim: { role: bestVictim.role, square: makeSquare(best.to) } });
         if (isInBadSpot(before.board, best.from) && seeSquare(afterBest, best.to) === 0)
           ideas.push({ what: 'escapes', role: movedRoleBest });

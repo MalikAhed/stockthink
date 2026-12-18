@@ -43,6 +43,8 @@ export interface SearchLimits {
   depth?: number;
   movetime?: number;
   nodes?: number;
+  /** Canonical starting FEN plus legal reversible moves, keyed by final FEN. */
+  history?: ReadonlyMap<string, string>;
 }
 
 export interface EngineLine {
@@ -166,7 +168,7 @@ export class Engine {
     // Reset search history between positions. Otherwise the pool's scheduling
     // changes evaluations even at identical node budgets.
     return this.request<PositionAnalysis>(
-      ['ucinewgame', `position fen ${fen}`, go],
+      ['ucinewgame', `position fen ${limits.history?.get(fen) ?? fen}`, go],
       Math.max(120_000, (limits.movetime ?? 0) * 4),
       (raw, finish) => {
         if (raw.startsWith('info ')) {
@@ -200,6 +202,9 @@ export class Engine {
             result.push({ ...principal, multipv: 1 });
             for (const line of ranked) {
               if (result.length >= this.multiPv) break;
+              // A left-over opening iteration is not evidence for an
+              // only-move claim against a fully searched principal line.
+              if (Math.abs(line.depth - principal.depth) > 1) continue;
               if (result.some(other => other.pvUci[0] === line.pvUci[0])) continue;
               result.push({ ...line, multipv: result.length + 1 });
             }

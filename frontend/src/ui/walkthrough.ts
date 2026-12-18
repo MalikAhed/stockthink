@@ -159,7 +159,7 @@ function whyClause(before: Chess, move: NormalMove): string | null {
       : `pinning the ${role(p.pinned)} against the ${role(p.against)}`;
   }
   const trapped = trapsPieces(before, move);
-  if (trapped.length) return `trapping the ${role(trapped[0])} — it has no safe square`;
+  if (trapped.length) return `restricting the ${role(trapped[0])} on ${SQUARE(trapped[0])}`;
   const tempo = winsTempo(before, move);
   if (tempo !== null) return `attacking the ${role(tempo)}`;
   return null;
@@ -238,7 +238,7 @@ function reasonClauses(before: Chess, move: NormalMove): string[] {
   const victim = before.board.get(move.to);
   const isEp = piece?.role === 'pawn' && (move.from & 7) !== (move.to & 7) && !victim;
 
-  if (victim) {
+  if (victim && victim.color !== before.turn) {
     const target = `the ${ROLE_NAME[victim.role]} on ${SQUARE(move.to)}`;
     clauses.push(`taking ${target}`);
   } else if (isEp) {
@@ -288,6 +288,8 @@ function describeMove(
     return `${lead} ${san} — ${cap}checkmate. ${mateDetail(after)}`;
   }
 
+  if (after.isStalemate()) return `${san} leaves no legal move without giving check. Stalemate.`;
+  if (after.isInsufficientMaterial()) return `${san} leaves insufficient material for checkmate.`;
   let clauses: string[];
   if (san.startsWith('O-O-O'))
     clauses = ['castling long and placing the rook on the d-file'];
@@ -337,7 +339,9 @@ export function buildWalkthrough(
   // Replay the line before naming its outcome.
   const outcome = lineOutcome(chip.fen, chip.uciPv);
   let intro: string;
-  if (chip.testReply) {
+  if (chip.explanation && chip.kind === 'refutation') {
+    intro = chip.explanation;
+  } else if (chip.testReply) {
     intro = chip.explanation ?? `Try ${firstSan}. What changes if the opponent still plays ${chip.sanPv[1]}?`;
   } else if (chip.explanation && !playedWasFine) {
     intro = chip.explanation;
@@ -380,7 +384,7 @@ export function buildWalkthrough(
     const yours = youAreFirstMover ? i % 2 === 0 : i % 2 === 1;
     const confident = i < CONFIDENT_PLIES;
     const example = chip.illustrativeEnd && i === plies - 1;
-    const caption = confident || example
+    const caption = confident || example || san.endsWith('#')
       ? describeMove(pos, move, san, yours, i)
       : `The engine continues with ${san}.`;
     pos.play(move);
@@ -445,7 +449,7 @@ export function renderSpotlightCard(
         <button class="spot-btn" data-nav="prev" ${i === 0 ? 'disabled' : ''}>← Back</button>
         <button class="spot-btn primary" data-nav="next">${last ? 'Done' : 'Next →'}</button>
       </div>
-      <div class="spot-hint">Move a piece to try your own idea.</div>
+      <div class="spot-hint">${Chess.fromSetup(parseFen(step.fen).unwrap()).unwrap().isEnd() ? '' : 'Move a piece to try your own idea.'}</div>
     </div>`;
   el.querySelector('.spot-exit')?.addEventListener('click', on.exit);
   el.querySelectorAll<HTMLButtonElement>('.spot-dot').forEach(b =>

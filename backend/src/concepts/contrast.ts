@@ -54,6 +54,9 @@ export type Defense =
   | { what: 'escape' | 'block' | 'capture' | 'guard'; piece: PieceOn }
   | { what: 'check'; king: PieceOn }
   | { what: 'avoid_fork'; attempt: SanMove; target: PieceOn; safe: PieceOn }
+  | { what: 'avoid_attack'; attempt: SanMove; target: PieceOn; safe: PieceOn }
+  | { what: 'avoid_skewer'; attempt: SanMove; target: PieceOn; safe: PieceOn }
+  | { what: 'diverges'; attempt: SanMove; answer: SanMove; stops: SanMove; target: PieceOn }
   | { what: 'answered'; attempt: SanMove; answer: SanMove }
   | { what: 'remove_mate'; attempt: SanMove; escape: SanMove };
 
@@ -76,7 +79,7 @@ const next = (pos: Chess, move: NormalMove): Chess => {
 
 /** UCI encodes castling as king-to-rook in the engine. For en passant the
  * captured pawn and the responding piece occupy different squares. */
-function captureSquare(pos: Chess, move: NormalMove): Square | undefined {
+export function captureSquare(pos: Chess, move: NormalMove): Square | undefined {
   const target = pos.board.get(move.to);
   if (target) return target.color !== pos.turn ? move.to : undefined;
   if (pos.epSquare === move.to && pos.board.pawn.has(move.from))
@@ -312,6 +315,14 @@ function compareDefense(
   const answered = next(alt, reply);
   if (answered.isEnd()) return undefined;
   const attempt = notation(alt, reply);
+  // Same check, same king, different placement of the piece behind it.
+  // Verify the checked king is no longer between the slider and that piece.
+  if (problem?.what === 'skewer' && problem.check.uci === attempt.uci && played.from === best.from &&
+      !played.promotion && !best.promotion && problem.victim.square === makeSquare(played.to) &&
+      answered.board.get(best.to)?.color === before.turn &&
+      !between(reply.to, best.to).has(answered.board.kingOf(before.turn)!)) {
+    return { what: 'avoid_skewer', attempt, target: problem.victim, safe: pieceAt(answered, best.to) };
+  }
   // A shared capture with check can hide the real difference: the checker
   // also attacks a valuable piece, and the continuation actually takes it.
   const forker = finish.board.get(reply.to);
@@ -332,12 +343,44 @@ function compareDefense(
       }
     }
   }
+  // The same move may still attack a second piece (e.g. ...Qg5 in the
+  // Italian). Say precisely which target is no longer reached.
+  if (played.from === best.from && !played.promotion && !best.promotion &&
+      forker?.color === after.turn && !finish.isCheck() && !pinRay(finish.board, reply.to) &&
+      !finish.board.pawn.has(played.to) &&
+      finish.board.get(played.to)?.color === before.turn &&
+      answered.board.get(best.to)?.color === before.turn &&
+      attacks(forker, reply.to, finish.board.occupied).has(played.to) &&
+      !attacks(forker, reply.to, answered.board.occupied).has(best.to)) {
+    return { what: 'avoid_attack', attempt, target: pieceAt(finish, played.to), safe: pieceAt(answered, best.to) };
+  }
   const tested = ctx.defenseLine?.pvUci;
   const primary = ctx.lines[0]?.pvUci;
   const sameReply = (line: string[] | undefined): NormalMove | undefined =>
     line?.[0] === makeUci(best) && line[1] === attempt.uci ? legal(answered, line[2]) : undefined;
   const probed = sameReply(tested);
   const defense = probed ?? sameReply(primary);
+  // A reply that is still possible on both boards may lose its follow-up.
+  // Use an actual line for the defense and test the next capture on BOTH
+  // boards. Never infer prevention from a different engine recommendation.
+  const response = legal(finish, ctx.replyPv?.[1]);
+  if (defense && response) {
+    const later = next(finish, response);
+    const answeredLater = next(answered, defense);
+    const take = legal(later, ctx.replyPv?.[2]);
+    const target = take && captureSquare(later, take);
+    if (take && target !== undefined && seeCapture(later, take) > 0 &&
+        answeredLater.board.get(target)?.color === before.turn &&
+        answeredLater.board.get(target)?.role === later.board.get(target)?.role &&
+        answeredLater.board.get(take.from)?.color === later.turn &&
+        answeredLater.board.get(take.from)?.role === later.board.get(take.from)?.role &&
+        !answeredLater.isEnd() && !answeredLater.isLegal(take)) {
+      return {
+        what: 'diverges', attempt, answer: notation(answered, defense),
+        stops: notation(later, take), target: pieceAt(later, target),
+      };
+    }
+  }
   const canTake = defense?.to === reply.to ? defense : cheapestLegalCapture(answered, reply.to);
   if (canTake && answered.board.get(reply.to)?.color === after.turn &&
       (!cheapestLegalCapture(finish, reply.to) || finish.isCheckmate() || finish.isCheck() && !answered.isCheck()) &&
@@ -372,7 +415,12 @@ function compareDefense(
         return { what: 'guard', piece: problem.target };
     }
   }
-  if (probed) return { what: 'answered', attempt, answer: notation(answered, probed) };
+  // A familiar answer is not a new defense just because the engine
+  // preferred a different reply in the other line (e.g. ...cxb5 in the
+  // Opera Game). Do not suggest a capture that works on both boards.
+  if (probed && (!response || makeUci(response) !== makeUci(probed)) &&
+      !(finish.isLegal(probed) && sameCapture(answered, finish, probed)))
+    return { what: 'answered', attempt, answer: notation(answered, probed) };
   return undefined;
 }
 

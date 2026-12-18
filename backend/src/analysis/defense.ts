@@ -40,7 +40,7 @@ export function defenseProbe(
 ): DefenseProbe | undefined {
   const best = before.lines[0];
   const reply = after?.lines[0];
-  if (!best || !reply || before.fen !== ply.fenBefore || after?.fen !== ply.fenAfter ||
+  if (ply.drawReason || ply.claimableDraw || !best || !reply || before.fen !== ply.fenBefore || after?.fen !== ply.fenAfter ||
       best.pvUci[0] === ply.uci || best.pvUci[1] === reply.pvUci[0]) return;
   const drop = winPercentDrop(ply.color, best.eval, reply.eval);
   if (drop < MIN_LOSS) return;

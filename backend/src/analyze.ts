@@ -1,5 +1,6 @@
 /** Browser-side orchestration: PGN → local Stockfish workers → game review. */
 import { parseGame } from './analysis/pgn';
+import { repetitionHistory } from './analysis/draw';
 import { checksToVerify } from './analysis/refine';
 import { defenseProbes, optionalDefense } from './analysis/defense';
 import type { GameReport, MoveReport } from './analysis/report';
@@ -31,6 +32,7 @@ export async function analyzeGame(
 ): Promise<AnnotatedReport> {
   signal?.throwIfAborted();
   const game = parseGame(pgnText);
+  const history = repetitionHistory(game);
   const pool = await EnginePool.create(
     () => new WorkerTransport(ENGINE_URL),
     Math.min(game.fens.length, EnginePool.suggestedSize()),
@@ -44,7 +46,7 @@ export async function analyzeGame(
     const [analyses, { buildInteractiveReport }] = await Promise.all([
       pool.analyzeAll(
         game.fens,
-        { nodes: TIER_NODES[tier] },
+        { nodes: TIER_NODES[tier], history },
         p => {
           // Only show completion after verification and report generation.
           if (p.done < p.total) onProgress(p.done, p.total);
@@ -57,7 +59,7 @@ export async function analyzeGame(
       const indices = checksToVerify(game, analyses);
       if (indices.length) {
         const verified = await pool.analyzeAll(
-          indices.map(i => game.fens[i]), { nodes: TIER_NODES.standard }, undefined, signal,
+          indices.map(i => game.fens[i]), { nodes: TIER_NODES.standard, history }, undefined, signal,
         );
         indices.forEach((i, j) => {
           analyses[i] = { ...verified[j], verification: 'deeper-search' };

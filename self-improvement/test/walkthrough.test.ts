@@ -147,7 +147,7 @@ describe('step captions carry the WHY (W2)', () => {
   it('falls back to a plain factual statement when nothing is verified', () => {
     // a bare king step proves nothing positional or tactical — name it, no claim
     const steps = buildWalkthrough(
-      chip({ fen: '8/8/4k3/8/8/8/8/4K1N1 w - - 0 1', sanPv: ['Ke2'], uciPv: ['e1e2'] }),
+      chip({ fen: '8/8/4k3/8/8/8/P7/4K1N1 w - - 0 1', sanPv: ['Ke2'], uciPv: ['e1e2'] }),
       null,
     );
     expect(steps[1].caption).toContain('bringing the king to e2');

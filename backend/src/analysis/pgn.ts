@@ -8,6 +8,10 @@ import { makeFen } from 'chessops/fen';
 import { parsePgn, parseComment, startingPosition, type PgnNodeData } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
+import { drawStatus, positionKey } from './draw';
+
+export type DrawClaim = 'threefold' | 'fifty-move';
+export type DrawReason = DrawClaim | 'fivefold' | 'seventy-five-move';
 
 export interface Ply {
   /** 1-based ply index (1 = first move in the input). */
@@ -22,6 +26,10 @@ export interface Ply {
   epdAfter: string;
   /** Remaining clock time in seconds, when the PGN carries [%clk]. */
   clockSeconds?: number;
+  /** A draw has ended the recorded game, or is automatic under FIDE 9.6. */
+  drawReason?: DrawReason;
+  /** A claim is available to the player to move. Play may continue. */
+  claimableDraw?: DrawClaim;
 }
 
 export interface ParsedGame {
@@ -31,8 +39,6 @@ export interface ParsedGame {
   /** initialFen followed by every fenAfter — engine queue, length = plies + 1. */
   fens: string[];
 }
-
-const epdOf = (pos: Chess): string => makeFen(pos.toSetup(), { epd: true });
 
 /** Parse the first game in a PGN string. Throws with a clear message on bad input. */
 export function parseGame(pgn: string): ParsedGame {
@@ -56,9 +62,12 @@ export function parseGame(pgn: string): ParsedGame {
   const pos = start.clone();
   const plies: Ply[] = [];
   const fens: string[] = [initialFen];
+  const seen = new Map([[positionKey(initialFen), 1]]);
 
   let ply = 0;
   for (const node of game.moves.mainline()) {
+    if (plies.at(-1)?.drawReason || pos.halfmoves >= 150)
+      throw new Error(`Move ${ply + 1} follows an automatic draw`);
     const move = parseSan(pos, node.san);
     if (!move) throw new Error(`Illegal or unreadable move ${ply + 1}: "${node.san}"`);
     ply++;
@@ -67,6 +76,9 @@ export function parseGame(pgn: string): ParsedGame {
     const fenBefore = fens[fens.length - 1];
     const san = makeSanAndPlay(pos, move); // normalized SAN (adds +/# consistently)
     const fenAfter = makeFen(pos.toSetup());
+    const epdAfter = positionKey(fenAfter);
+    const count = (seen.get(epdAfter) ?? 0) + 1;
+    seen.set(epdAfter, count);
     plies.push({
       ply,
       moveNumber,
@@ -75,13 +87,19 @@ export function parseGame(pgn: string): ParsedGame {
       uci: makeUci(move),
       fenBefore,
       fenAfter,
-      epdAfter: epdOf(pos),
+      epdAfter,
+      ...drawStatus(pos, count),
       clockSeconds: clockFrom(node),
     });
     fens.push(fenAfter);
   }
 
   if (plies.length === 0) throw new Error('PGN contains no moves');
+  const last = plies[plies.length - 1];
+  if (last.claimableDraw && headers.Result === '1/2-1/2') {
+    last.drawReason = last.claimableDraw;
+    delete last.claimableDraw;
+  }
   return { headers, initialFen, plies, fens };
 }
 

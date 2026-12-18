@@ -148,6 +148,12 @@ function renderRegression(f: RegressionFact): string {
 /** One sentence per fact. Returns null for context kinds rendered elsewhere. */
 export function renderFact(f: Fact): string | null {
   switch (f.kind) {
+    case 'exchange_sequence': {
+      const [first, reply, last] = f.moves;
+      return `After ${first.san}, ${reply.san} takes back on ${reply.uci.slice(2, 4)}. Then ${last.san} wins a ${f.gain} in this exchange.`;
+    }
+    case 'en_passant':
+      return `${f.move.san} takes the pawn on ${f.victim.square} en passant. The capture is legal only on the turn immediately after the two-square advance.`;
     case 'contrast':
       return renderProblem(f);
     case 'delivers_mate':
@@ -156,6 +162,8 @@ export function renderFact(f: Fact): string | null {
       return `The ${pieceAt(f.attacker)} attacks both ${listTargets(f.targets)}.`;
     case 'allows_double_attack':
       return `${f.reply.san} attacks both ${listTargets(f.targets)}.`;
+    case 'sacrifice_check':
+      return `If ${f.reply.san} takes the ${f.piece}, ${f.check.san} recaptures with check.`;
     case 'sacrifice_mate':
       return `If ${f.reply.san} takes the ${f.piece}, ${f.mate.san} delivers checkmate.`;
     case 'avoids_mate':
@@ -170,20 +178,13 @@ export function renderFact(f: Fact): string | null {
     case 'forced':
       return 'The only legal move.';
     case 'only_move':
-      // GM-3 (book §4.1): a towering single candidate marks a critical moment
-      return 'The next candidate leaves a substantially worse position.';
     case 'quiet_strength':
-      return 'Look for this threat even when there is no immediate check or capture.';
     case 'second_candidate':
-      return `One of the main candidate moves here — only ${f.best.san} promised a bit more.`;
     case 'hard_to_find':
-      return f.reason === 'retreat'
-        ? `To be fair, ${f.move.san} is a backwards move — the kind even strong players overlook.`
-        : f.reason === 'pawn_break'
-          ? `To be fair, ${f.move.san} is a quiet pawn move — few players suspect a pawn push can hit this hard.`
-          : `To be fair, ${f.move.san} is a quiet move — the hardest kind to spot.`;
+      // Search rankings and difficulty tags do not establish a chess lesson.
+      return null;
     case 'wins_free_piece':
-      return `This takes the ${pieceAt(f.victim)} without giving up material on the next move.`;
+      return `This takes the ${pieceAt(f.victim)} without allowing a profitable recapture on that square.`;
     case 'captures_higher':
       return `The ${f.attacker} takes a more valuable piece, the ${pieceAt(f.victim)}.`;
     case 'creates_fork':
@@ -204,7 +205,7 @@ export function renderFact(f: Fact): string | null {
     case 'wins_tempo':
       return `This gains time by attacking the ${pieceAt(f.target)}.`;
     case 'blocks_check':
-      return 'The check is blocked while keeping the position intact.';
+      return 'This blocks the check.';
     case 'trade':
       return `The ${f.piece} offers an equal-value exchange.`;
     case 'sacrifice':
@@ -314,7 +315,9 @@ export function renderProblem({ problem, reply }: Contrast): string | null {
       });
       const net = cost.length ? `gains ${material(gain)} for ${material(cost)}` : `gains ${material(gain)}`;
       if (!gain.includes(victim.role))
-        return `In the line after ${move}, the opponent ${net} after the exchanges.`;
+        return `In the exchanges following ${move}, the opponent ${net}.`;
+      if (!cost.length && gain.length === 1)
+        return `${start} wins the ${pieceAt(victim)}.`;
       return `${start} takes the ${pieceAt(victim)}. Overall, the opponent ${net}.`;
     }
     case 'skewer': {
@@ -355,12 +358,23 @@ export function renderDefense({ best, defense, reply }: Contrast): string | unde
       return `${move} protects the ${pieceAt(defense.piece)}.`;
     case 'check':
       return `${move} gives check, so the opponent must defend the king on ${defense.king.square} first.`;
+    case 'avoid_skewer':
+      return `After ${move}, ${defense.attempt.san} no longer lines up the king and the ${pieceAt(defense.safe)}.`;
+    case 'diverges':
+      return `After ${move}, ${defense.attempt.san} can be met with ${defense.answer.san}. The same ${defense.stops.san} capture is then impossible.`;
     case 'answered':
+      if (defense.answer.san.endsWith('#'))
+        return `After ${move}, ${defense.attempt.san} allows checkmate with ${defense.answer.san}.`;
+      if (reply.san.endsWith('+') && !defense.attempt.san.endsWith('+'))
+        return `After ${move}, ${defense.attempt.san} no longer gives check, leaving time for ${defense.answer.san}.`;
       if (defense.answer.uci.slice(2, 4) === defense.attempt.uci.slice(2, 4) && defense.answer.san.includes('x'))
-        return `After ${move}, ${defense.attempt.san} allows a recapture from ${defense.answer.uci.slice(0, 2)} with ${defense.answer.san}.`;
+        return `After ${move}, ${defense.attempt.san} can be answered by ${defense.answer.san} from ${defense.answer.uci.slice(0, 2)}.`;
       return `After ${move}, one answer to ${defense.attempt.san} is ${defense.answer.san}.`;
     case 'remove_mate':
+      if (defense.escape.san.startsWith('K') && defense.escape.uci.slice(2, 4) === best.uci.slice(0, 2))
+        return `After ${move}, ${defense.attempt.san} can be met with ${defense.escape.san} because ${best.uci.slice(0, 2)} is now free.`;
       return `After ${move}, ${defense.attempt.san} can be met with ${defense.escape.san}.`;
+    case 'avoid_attack':
     case 'avoid_fork':
       return `After ${move}, ${defense.attempt.san} no longer attacks the ${pieceAt(defense.safe)}.`;
   }

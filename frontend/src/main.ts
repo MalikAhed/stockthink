@@ -17,7 +17,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
-import { analyzeGame, type AnnotatedMove, type AnnotatedReport, type Tier } from '@backend/analyze';
+import type { AnnotatedMove, AnnotatedReport, Tier } from '@backend/analyze';
 import { winPercent } from '@backend/analysis/winprob';
 import type { CcGame } from '@backend/chesscom/api';
 import { analysisQueue, type QueueJob } from '@backend/chesscom/queue';
@@ -34,6 +34,9 @@ import { attachPreviews } from './ui/santag';
 import { renderGraph } from './ui/graph';
 import { renderMoveList } from './ui/movelist';
 import { renderSummary } from './ui/summary';
+import type { Reading } from '@backend/deepCheck';
+import { boardAt, hint } from '@backend/lesson';
+import { showBranches, showEscapes, showRetry, showComparison, exercises } from './ui/lessons';
 import { resolveBoardMove } from './ui/promotion';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string): T =>
@@ -45,13 +48,16 @@ let retryPly: number | null = null;
 let turningPly = 0;
 // Deeper readings are local comparisons. Never mix search budgets in the
 // game graph, grades, aggregate accuracy, or the shared archive cache.
-const comparisons = new WeakMap<AnnotatedMove, AnnotatedMove>();
+const comparisons = new WeakMap<AnnotatedMove, Reading>();
+let reading: Reading | undefined;
+let training: number[] = [];
 let comparison: AnnotatedMove | undefined;
 let checking: AbortController | undefined;
 function endCheck(): void {
   checking?.abort();
   checking = undefined;
   comparison = undefined;
+  reading = undefined;
 }
 
 async function recheck(): Promise<void> {
@@ -61,19 +67,22 @@ async function recheck(): Promise<void> {
     endCheck();
     return render();
   }
-  comparison = comparisons.get(original);
+  reading = comparisons.get(original);
+  comparison = reading?.move;
   if (comparison) return render();
   const job = new AbortController();
   checking = job;
   $('#deeper').textContent = 'Cancel check';
-  const prefix = original.moveNumber + (original.color === 'white' ? '.' : '...');
+  const game = report!;
+  const index = ply;
   try {
-    const result = await analyzeGame(`[FEN "${original.fenBefore}"]\n\n${prefix} ${original.san}`, 'deep', () => {}, job.signal);
+    const { deepCheck } = await import('@backend/deepCheck');
     if (job.signal.aborted) return;
-    const checked = result.moves[0];
-    if (checked.fenAfter !== original.fenAfter) throw new Error('Position changed');
-    comparison = { ...checked, ply: original.ply };
-    comparisons.set(original, comparison);
+    const checked = await deepCheck(game, index, job.signal);
+    if (job.signal.aborted) return;
+    comparison = checked.move;
+    reading = checked;
+    comparisons.set(original, checked);
     checking = undefined;
     render();
   } catch {
@@ -278,6 +287,18 @@ function initReview(): void {
   renderSummary($('#summary'), r);
   selectPanel('moves');
   renderMoments(r.moves, seek);
+  for (const color of ['black', 'white'] as const) {
+    const queue = exercises(r.moves, color);
+    if (!queue.length) continue;
+    const start = document.createElement('button');
+    start.textContent = `Practice as ${color === 'white' ? 'White' : 'Black'} · ${queue.length}`;
+    start.className = 'practice-start';
+    start.onclick = () => {
+      orientation = color;
+      startRetry(queue[0], queue);
+    };
+    $('#moments').prepend(start);
+  }
   $('#moments').scrollTop = $('#stats').scrollTop = 0;
   const swing = r.moves.reduce((a, b) => b.winDrop > a.winDrop ? b : a);
   turningPly = swing.winDrop >= 5 ? swing.ply : 0;
@@ -307,7 +328,7 @@ function seedFromReport(fen: string): void {
     lines: m.lines.map((l, i) => ({ multipv: i + 1, depth: 0, eval: l.eval, pvUci: l.uciPv })),
     bestmoveUci: m.bestUci,
     terminal: m.lines.length === 0,
-  });
+  }, [r.initialFen, ...r.moves.slice(0, m.ply - 1).map(item => item.fenAfter)]);
 }
 
 // Preserve the newly played position while Stockfish searches. Rendering
@@ -358,8 +379,8 @@ async function onUserMove(orig: Key, dest: Key): Promise<void> {
   renderCoachThinking($('#coach'), san);
 
   seedFromReport(fenBefore);
-  const plyIndex = (retryPly ?? ply + 1) + exploreLine.length;
-  void liveMoveReport(fenBefore, move, plyIndex)
+  const history = branchFens();
+  void liveMoveReport(fenBefore, move, history.length, history)
     .then(m => {
       if (token !== liveToken) return; // user navigated away meanwhile
       exploreThinking = false;
@@ -374,7 +395,22 @@ async function onUserMove(orig: Key, dest: Key): Promise<void> {
     });
 }
 
+/** Repetitions belong to this line only. A best line rewinds one half-move. */
+function branchFens(): string[] {
+  const r = report!;
+  const path = [r.initialFen, ...r.moves.slice(0, retryPly === null ? ply : retryPly - 1).map(m => m.fenAfter),
+    ...exploreLine.map(m => m.fenAfter)];
+  if (spotlight) {
+    if (spotlight.kind === 'best') path.pop();
+    path.push(...spotlight.steps.slice(1, spotlight.i + 1).map(step => step.fen),
+      ...spotlight.tryLine.map(m => m.fenAfter));
+  }
+  return path;
+}
+
 function exitExplore(): void {
+  document.body.classList.remove('practicing');
+  training = [];
   endCheck();
   retryPly = null;
   liveToken++;
@@ -426,6 +462,7 @@ function enterSpotlight(chip: VariationChip): void {
 
 /** Eval bar update — shared by review, spotlight steps and try moves. */
 function setEvalBar(ev: { cp?: number; mate?: number }, win: number): void {
+  $('#eval-bar').classList.remove('unscored');
   ($('#eval-bar .white-fill') as HTMLElement).style.height = `${win}%`;
   $('#eval-bar .eval-label').textContent = formatEval(ev);
 }
@@ -444,14 +481,16 @@ function renderSpotlight(): void {
     check: pos.isCheck() ? pos.turn : false,
     movable: {
       free: false,
-      color: spotlight.thinking || pos.isEnd() ? undefined : pos.turn,
+      color: spotlight.thinking || pos.isEnd() || spotlight.tryLine.at(-1)?.drawReason ? undefined : pos.turn,
       dests: chessgroundDests(pos),
     },
   });
   board.setAutoShapes(
     isSet('hints') && step.arrow ? [{ orig: step.arrow.orig as Key, dest: step.arrow.dest as Key, brush: step.arrow.brush }] : [],
   );
-  if (chip.eval) setEvalBar(chip.eval, winPercent(chip.eval));
+  // A root score isn't an evaluation of each intermediate position.
+  $('#eval-bar').classList.toggle('unscored', i > 0 || !chip.eval);
+  if (i === 0 && chip.eval) setEvalBar(chip.eval, winPercent(chip.eval));
   renderPlayerBars();
   renderSpotlightCard($('#coach'), title, kind, steps, i, {
     go: n => {
@@ -461,6 +500,7 @@ function renderSpotlight(): void {
     },
     exit: exitSpotlight,
   });
+  if (pos.isCheckmate()) showEscapes($('.spotlight-card'), pos, s => board?.setAutoShapes(s));
   attachPreviews($('#coach'), startPreview, endPreview);
 }
 
@@ -477,8 +517,8 @@ function onSpotlightMove(pos: Chess, fenBefore: string, move: NormalMove, token:
   spotlight.thinking = true;
   showTrialMove(pos, move);
   renderTryCard($('#coach'), null, san, { undo: () => {}, back: backToLine });
-  const plyIndex = (retryPly !== null ? retryPly - 1 : ply) + exploreLine.length + spotlight.i + spotlight.tryLine.length + (spotlight.kind === 'best' ? 0 : 1);
-  void liveMoveReport(fenBefore, move, plyIndex)
+  const history = branchFens();
+  void liveMoveReport(fenBefore, move, history.length, history)
     .then(m => {
       if (!spotlight || token !== liveToken) return;
       spotlight.thinking = false;
@@ -530,7 +570,7 @@ function renderSpotTry(): void {
     check: pos.isCheck() ? pos.turn : false,
     movable: {
       free: false,
-      color: spotlight.thinking || pos.isEnd() ? undefined : pos.turn,
+      color: spotlight.thinking || pos.isEnd() || spotlight.tryLine.at(-1)?.drawReason ? undefined : pos.turn,
       dests: chessgroundDests(pos),
     },
   });
@@ -596,7 +636,7 @@ function renderBoardOnly(): void {
   // Show threats from the position currently on screen.
   const shapes: DrawShape[] = [];
   let lastMove: Key[] | undefined;
-  if (m && (retryPly === null || exploreLine.length > 0)) {
+  if (m && !reading?.tested?.unstable && (retryPly === null || exploreLine.length > 0)) {
     const [from, to] = displaySquares(m);
     lastMove = [from, to];
     // A best-move arrow belongs on the pre-move board in the walkthrough.
@@ -615,7 +655,7 @@ function renderBoardOnly(): void {
   // the user may move a piece from any shown position (live commentary)
   const fen = m ? m.fenAfter : r.initialFen;
   const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
-  const movableColor = exploreThinking || pos.isEnd() ? undefined : pos.turn;
+  const movableColor = exploreThinking || pos.isEnd() || m?.drawReason ? undefined : pos.turn;
   board.set({
     fen,
     lastMove,
@@ -645,11 +685,12 @@ function render(): void {
   renderBoardOnly();
 
   const retrying = retryPly !== null && !live;
+  document.body.classList.toggle('practicing', retryPly !== null);
   const move = r.moves[ply - 1];
   const coach = $('#coach');
   coach.dataset.grade = retrying ? 'retry' : m?.classification ?? 'start';
   $('#retry').classList.toggle('hidden', !move || live || retrying || m?.wasBest || m?.classification === 'forced');
-  $('#deeper').classList.toggle('hidden', !move || live || retrying || move.san.endsWith('#'));
+  $('#deeper').classList.toggle('hidden', !move || live || retrying || !!move.drawReason || move.san.endsWith('#'));
   $('#deeper').textContent = checking ? 'Cancel check' : comparison ? 'Original review' : 'Deep check';
   const atTurn = turningPly === ply && !!ply;
   $('#turning-point').classList.toggle('hidden', !turningPly || atTurn || live || retrying);
@@ -660,9 +701,12 @@ function render(): void {
   $<HTMLButtonElement>('#btn-next').disabled = ply === r.moves.length && !live && !retrying;
   if (retrying) {
     const color = move.color === 'white' ? 'White' : 'Black';
-    coach.innerHTML = `<div class="bubble"><div class="verdict-row">${color} to move</div>
-      <div class="commentary-text">Find an alternative to ${move.san}. Move a piece to test your idea.</div>
-      <button id="live-back">Return to game</button></div>`;
+    const counter = training.length ? ` · ${training.indexOf(ply) + 1} of ${training.length}` : '';
+    coach.innerHTML = `<div class="bubble"><div class="verdict-row">${color} to move${counter}</div>
+      <div class="commentary-text">Choose your move on the board.</div>
+      <details class="practice-hint"><summary>Show hint</summary><p></p></details>
+      <button id="live-back">Show game move</button></div>`;
+    $('.practice-hint p').textContent = hint(move);
   } else renderCoach(
     $('#coach'),
     r,
@@ -671,11 +715,14 @@ function render(): void {
     m && !live && !comparison ? (aiComments.get(m.ply) ?? null) : null,
     live,
   );
-  if (comparison) {
-    const note = document.createElement('small');
-    note.className = 'comparison';
-    note.textContent = 'Deep check · 500,000 nodes per position. Game scores unchanged.';
-    coach.querySelector('.bubble')!.prepend(note);
+  if (reading && comparison) showComparison(coach, move, reading);
+  if (m && !retrying) {
+    showBranches(coach, m, reading, enterSpotlight);
+    if (m.san.endsWith('#')) showEscapes($('.bubble'), boardAt(m.fenAfter), s => board?.setAutoShapes(s));
+    if (retryPly !== null && exploreLine.length === 1) {
+      const next = training[training.indexOf(ply) + 1];
+      showRetry(coach, move, m, () => startRetry(ply, training), next ? () => startRetry(next, training) : undefined);
+    }
   }
   $('.lesson-nav').classList.toggle('hidden', !$('.lesson-nav button:not(.hidden)'));
   $('#coach')
@@ -772,12 +819,16 @@ setupPanels(() => {
   markMoment(ply);
 });
 $('#deeper').onclick = recheck;
-$('#retry').onclick = () => {
-  if (!report || !ply) return;
+function startRetry(index: number, queue: number[] = []) {
+  if (!report || !index) return;
   exitExplore();
-  retryPly = ply;
+  training = queue;
+  retryPly = ply = index;
+  $('.sidebar').scrollTop = 0;
   render();
-};
+  if (window.matchMedia('(max-width: 900px)').matches) window.scrollTo(0, 0);
+}
+$('#retry').onclick = () => startRetry(ply);
 
 const fileInput = $<HTMLInputElement>('#pgn-file');
 $('#choose-file').addEventListener('click', () => fileInput.click());

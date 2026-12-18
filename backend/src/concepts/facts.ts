@@ -23,12 +23,15 @@ export interface PieceOn {
 
 export type Fact =
   | Contrast
+  | { kind: 'exchange_sequence'; moves: SanMove[]; gain: Role; forOpponent: boolean }
+  | { kind: 'en_passant'; move: SanMove; victim: PieceOn; forOpponent: boolean }
   /* terminal */
   | { kind: 'delivers_mate' }
   | { kind: 'gives_stalemate' }
   | { kind: 'draws_material' }
   | { kind: 'double_attack'; attacker: PieceOn; targets: PieceOn[] }
   | { kind: 'allows_double_attack'; reply: SanMove; targets: PieceOn[] }
+  | { kind: 'sacrifice_check'; piece: Role; reply: SanMove; check: SanMove }
   | { kind: 'sacrifice_mate'; piece: Role; reply: SanMove; mate: SanMove }
   | { kind: 'avoids_mate'; move: SanMove; reply?: SanMove; escape?: SanMove }
   /* what the played move achieves (good) */
@@ -126,6 +129,9 @@ export type FactKind = Fact['kind'];
  */
 const PRIORITY: Record<FactKind, number> = {
   contrast: 1.25,
+  exchange_sequence: 1.5,
+  sacrifice_check: 1.75,
+  en_passant: 1.5,
   delivers_mate: 0,
   gives_stalemate: 0,
   draws_material: 0,

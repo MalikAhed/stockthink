@@ -350,3 +350,20 @@ summary { padding: 4px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Practice keeps the next move and the evaluation trace out of sight. */
+.practicing .sidebar > :not(.coach-section) { display: none; }
+.practicing .sidebar { justify-content: safe center; }
+.practicing .coach-section { padding-block: 18px; }
+.practicing #eval-bar, #eval-bar.unscored { visibility: hidden; }
+#moments .practice-start { color: var(--pine); font-weight: 620; background: var(--soft); margin-bottom: 6px; }
+#moments .practice-start:hover { background: #e4efe9; }
+.defense-tree, .practice-hint, .flight-map { margin-top: 14px; }
+.defense-tree summary, .practice-hint summary { padding: 5px 0; font-size: 13px; color: var(--pine); }
+.defense-tree button, .flight-map button, .retry-result button { padding: 7px 10px; margin: 4px 4px 0 0; font-size: 13px; }
+.defense-tree p, .flight-map p { font-size: 13px; margin: 6px 0; }
+.flight-map button[aria-pressed=true] { background: var(--pine); color: white; }
+.retry-result { margin: 12px 0; padding-block: 10px; border-block: 1px solid #17201e18; }
+.retry-result strong { display: block; margin-bottom: 3px; }
+.retry-result button { display: flex; margin-top: 9px; }
+.comparison { display: flex; gap: 5px; justify-content: space-between; flex-wrap: wrap; font-variant-numeric: tabular-nums; font-size: 12px; }

@@ -19,6 +19,7 @@ import { classifyMove, type Classification } from './classify';
 import { openingBook } from './openings';
 import { reconcileMate } from './refine';
 import { verifiedDefense } from './defense';
+import { drawStatus } from './draw';
 
 export interface EngineLineReport {
   /** White-POV eval of this line. */
@@ -98,10 +99,28 @@ export function buildMoveReport(
   const playedUci = makeUci(played);
   const next = pos.clone();
   next.play(played);
+  if (!ply.drawReason && !ply.claimableDraw && next.halfmoves >= 100)
+    ply = { ...ply, ...drawStatus(next, 1) };
 
   const lines = before.lines.map(line => sanifyLine(pos, line.eval, line.pvUci));
+  if (!lines[0]?.uciPv.length) throw new Error(`No legal principal variation before ${ply.san}`);
+  const drawn = !!ply.drawReason || next.isStalemate() || next.isInsufficientMaterial();
+  if (drawn) {
+    // A search from a bare FEN cannot see a repetition. Do not suggest
+    // playing on after a recorded draw or overlook a scored winning option.
+    for (const line of lines) {
+      if (line.uciPv[0] !== playedUci) continue;
+      line.eval = { cp: 0 };
+      line.uciPv.length = line.sanPv.length = 1;
+    }
+    if (lines[0].uciPv[0] === playedUci) {
+      const sign = ply.color === 'white' ? 1 : -1;
+      const alternatives = lines.slice(1).filter(l => l.uciPv.length && sign * (winPercent(l.eval) - 50) > 5);
+      alternatives.sort((a, b) => sign * (winPercent(b.eval) - winPercent(a.eval)));
+      if (alternatives.length) lines.unshift(...lines.splice(lines.indexOf(alternatives[0]), 1));
+    }
+  }
   const bestUci = lines[0]?.uciPv[0];
-  if (!bestUci) throw new Error(`No legal principal variation before ${ply.san}`);
   const evalBefore = lines[0].eval;
   const wasBest = bestUci === playedUci;
   const reply = after?.lines[0];
@@ -110,7 +129,7 @@ export function buildMoveReport(
   if (next.isCheckmate()) {
     // The signed mate-in-one score names the winner. UCI "mate 0" loses that sign.
     evalAfter = { mate: ply.color === 'white' ? 1 : -1 };
-  } else if (next.isStalemate() || next.isInsufficientMaterial()) {
+  } else if (drawn) {
     evalAfter = { cp: 0 };
   } else {
     if (!reply) throw new Error(`Missing engine analysis after ${ply.san}`);
@@ -126,7 +145,7 @@ export function buildMoveReport(
   const defense = verifiedDefense(ply, before, after, defenseSearch);
   const replay = defense && sanifyLine(pos, defense.eval, defense.pvUci);
   const defenseLine = replay && replay.uciPv.length >= 3 ? replay : undefined;
-  const facts = annotateMove(pos, played, {
+  let facts = annotateMove(pos, played, {
     evalBefore,
     evalAfter,
     winDrop,
@@ -135,6 +154,9 @@ export function buildMoveReport(
     replyPv: replyLine?.uciPv,
     defenseLine: defenseLine && { eval: defenseLine.eval, pvUci: defenseLine.uciPv },
   });
+  if (ply.drawReason) facts = facts.filter(f => f.kind === 'forced');
+  if (next.isInsufficientMaterial() && !facts.some(f => f.kind === 'draws_material'))
+    facts.push({ kind: 'draws_material' });
   const m: MoveReport = {
     ...ply,
     uci: playedUci,
