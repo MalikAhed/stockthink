@@ -1,27 +1,18 @@
-// ===== Scroll engine: the scroll-scrubbed motion framework =====
-// Drives the hero OUTRO (window.heroProgress -> 3D pieces fade/slide as you
-// scroll past the hero) and the 'Stockfish that talks.' -> 'talks?' hook morph.
-// This is the home for scroll-driven (scrubbed) motion; per-step scrub demos
-// extend the same idea. Independent of the step-demo controller in sections.js.
+// Scrub the hero and hook with the same animation frame, independent of WebGL.
 (function(){
-  // ---- HERO OUTRO: drive window.heroProgress from scroll through the hero section ----
-  // heroProgress = 1 at top (full hero), -> 0 as you scroll one viewport down (pieces fade+slide out)
   const heroSec=document.getElementById('heroSec');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let previous;
   function updateHero(){
     document.body.classList.toggle('scrolled', scrollY > 40);
-    if(!heroSec || reduced.matches) return;
-    const h=window.innerHeight;
-    const scrolled=window.scrollY;            // how far down the page
-    // map 0..(0.85*viewport) of scroll -> heroProgress 1..0
-    const p=Math.max(0, Math.min(1, scrolled/(h*0.85)));
-    window.heroProgress=1-p;                   // 1 = full hero, 0 = fully exited (always live -> drives the 3D pieces)
-    // Don't fight the load-in intro: only drive the wordmark/tagline exit once the hero intro has run.
-    // (Before HERO_READY the GSAP intro owns these elements; styling them here caused a pre-intro flash.)
-    if(!window.HERO_READY) return;
+    if(!heroSec) return;
+    const p=reduced.matches ? 0 : Math.max(0, Math.min(1, scrollY / (innerHeight * 0.85)));
+    if (p === previous) return;
+    previous = p;
+    heroSec.style.setProperty('--exit', p);
     const wm=document.querySelector('.wordmark'), tg=document.getElementById('tagline');
     const ease=p*p*(3-2*p);
-    if(wm){ wm.style.opacity=(1-ease); wm.style.transform=`translateY(${-ease*55}px)`; wm.style.filter=`blur(${ease*5}px)`; }
+    if(wm){ wm.style.opacity=(1-ease); wm.style.transform=`translateY(${-ease*55}px)`; }
     // The tagline is centered via translateX(-50%) in CSS. Keep that in the inline transform too,
     // otherwise scrolling replaces the transform and the tagline jumps to the right.
     if(tg){ const t=Math.min(1,p/0.6); tg.style.opacity=(1-t*t*(3-2*t)); tg.style.transform=`translateX(-50%) translateY(${-ease*40}px)`; }
@@ -51,5 +42,6 @@
     requestAnimationFrame(()=>{ updateHero(); updateHook(); scrollTick=false; }); }
   addEventListener('scroll', onScroll, {passive:true});
   addEventListener('resize', ()=>{ updateHero(); updateHook(); });
+  reduced.addEventListener('change', onScroll);
   updateHero(); updateHook();
 })();

@@ -1,7 +1,4 @@
 // Finale controller — the live "basement endgame" cinematic (Réti–Tartakower, Vienna 1910).
-// AUTHORING PHASE: the page ships this LIVE WebGL finale while we build the animated game; once the
-// cinematic is approved it bakes back to a <video> (ender-video.js) and the QUALITY.cinema gate returns.
-//
 // ENTRY = the scroll-SCRUBBED ASSEMBLY: while the page keeps its own (white) background the set
 // assembles out of nowhere — table rises from below, lamp drops from above, board slides in — each
 // fading in; then the "lights go out" (the dark room fades in around the set) and only then does the
@@ -25,6 +22,7 @@ if (section && canvas) {
   let navMode = false;      // the user has taken manual control with the arrow keys (pauses autoplay)
   let sceneI = 0;           // current beat index
   let sceneClock = 0;       // performance.now() when the current beat's burst began
+  let lastAssembly = null;
   let curT = 0;             // last t the loop rendered (so a first keypress can grab the current beat)
   // ---- dev-only CAMERA DIRECTOR: scrub time + fly the camera (OrbitControls), drop keyframes, copy them out ----
   let director = false, dirT = 0, dirControls = null; const dirKeys = [];
@@ -163,7 +161,7 @@ if (section && canvas) {
   let scrollTick = false;
   addEventListener('scroll', () => { if (scrollTick) return; scrollTick = true;
     requestAnimationFrame(() => { onScroll(); scrollTick = false; }); }, { passive: true });
-  addEventListener('resize', () => { if (view) view.resize(); onScroll(); });
+  addEventListener('resize', () => { if (view) { view.resize(); lastAssembly = null; } onScroll(); });
   onScroll();
 
   // ---- keyboard scene navigation: ← / → step beats (each a burst), Space replays the current beat ----
@@ -181,12 +179,12 @@ if (section && canvas) {
     if (view && !raf && active) loop();
   }
   addEventListener('keydown', (e) => {
-    if (!active || !view || !view.scenes) return;   // only capture keys while the finale is on screen
-    const isArrow = e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    if (!active || !view || !view.scenes || assemP < 1 || e.target.closest('a,button,input,textarea')) return;   // only capture keys while the finale is on screen
+    const isArrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
     const isSpace = e.key === ' ' || e.key === 'Spacebar';
     if (!isArrow && !(isSpace && navMode)) return;  // let Space scroll normally until nav mode is on
     e.preventDefault();
-    const dir = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 0;
+    const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!navMode) { navMode = true; playScene(sceneAtTime(curT)); }   // first press: take over from wherever autoplay was
     else if (isSpace) playScene(sceneI);                              // Space: replay this beat
     else playScene(sceneI + dir);                                     // arrows: step to the next/previous beat
@@ -234,21 +232,22 @@ if (section && canvas) {
     building = true;
     try {
       const { createEnderScene } = await import('./ender-scene.js');
-      view = await createEnderScene(canvas);
-      view.resize();
-      // WARM-UP while the canvas is still invisible: render one frame of every beat so all shaders
-      // compile + textures upload NOW — the first live play used to hitch at every arrival/effect.
-      if (view.warmup) await view.warmup();
-      if (view.frontPieces && view.frontPieces.length) {   // …and the front-of-text layer's own renderer
-        view.setFrontActive(true); view.renderFront(frontCanvas); view.setFrontActive(false);
+      const next = await createEnderScene(canvas);
+      next.resize();
+      // Offline capture can warm up every beat. In the browser that burst
+      // stalls scrolling and allocates a second canvas before it is visible.
+      if (next.renderer.extensions.has('KHR_parallel_shader_compile')) {
+        await next.renderer.compileAsync(next.scene, next.camera);
       }
-      if (view.finishGpu) view.finishGpu();
+      view = next;
+      onScroll();
       canvas.style.opacity = '1';   // the canvas is alpha:true — the scene itself is empty until the assembly scrub builds it
       if (import.meta.env.DEV) window.__ender = view;   // dev-only handle (the camera-director tool is disabled)
       void initDirector;   // (kept but not mounted — the directing is done in-code now)
-      if (active) loop();
+      if (active && !raf) loop();
     } catch (err) {
       section.hidden = true;
+      document.body.classList.remove('ending');
       console.warn('[ender] basement scene unavailable:', err);
     } finally { building = false; }
   }
@@ -276,6 +275,10 @@ if (section && canvas) {
       else if (playing && pauseAt) { clockStart += performance.now() - pauseAt; pauseAt = 0; }
       t = playing ? ((pauseAt || performance.now()) - clockStart) / 1000 : 0;  // autoplay (frozen while reversed)
     }
+    // Hold stationary assembly and completed shots until the next input.
+    const settled = !director && (t === curT || (!manual && curT >= view.duration));
+    if (settled && lastAssembly === assemP) return;
+    lastAssembly = assemP;
     curT = t;
     view.frame(t);                       // the master timeline: the rain + the moves + effects (camera skipped in director mode)
     if (view.setAssembly) view.setAssembly(manual ? 1 : assemP);   // AFTER frame() so it wins the per-frame fog/background writes
@@ -303,6 +306,7 @@ if (section && canvas) {
       const on = e.isIntersecting;
       if (!on) document.body.classList.remove('ending');   // onScroll adds it as the lights go out (assemP > 0.75)
       active = on;
+      if (!on) lastAssembly = null;
       if (on && view && !raf) loop();
       if (!on && e.intersectionRatio <= 0.01) { playing = false; navMode = false; navTag.classList.remove('show');
         flash.style.opacity = '0'; cta.style.opacity = '0'; cta.style.pointerEvents = 'none'; cutVeil.style.opacity = '0';

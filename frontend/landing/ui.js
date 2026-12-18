@@ -3,6 +3,8 @@ toggle.hidden = false;
 function syncTheme() {
   const light = document.body.classList.contains('light');
   toggle.setAttribute('aria-label', light ? 'Use dark theme' : 'Use light theme');
+  toggle.querySelector('.nav-toggle-icon').textContent = light ? '🌙' : '☀️';
+  toggle.querySelector('.nav-toggle-label').textContent = light ? 'Dark' : 'Light';
   window.setHeroTheme?.(light);
 }
 toggle.addEventListener('click', () => {

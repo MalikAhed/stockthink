@@ -10,7 +10,7 @@
 // createEnderScene(canvas) -> { scene, camera, renderer, lookTarget, render, resize, tick,
 //   pieces, GRID, squareXYZ, refs }   (refs = tunable handles for the dev panel / later beats)
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { peakRadiance, studioLight } from './studio-light.js';
 import { buildEnderBoard } from './ender-board.js';
 import { QUALITY, registerRenderer, sizeRenderer } from './perf.js';
 
@@ -109,9 +109,7 @@ export async function createEnderScene(canvas) {
       [_mx(a.tgt[0], b.tgt[0], e), _mx(a.tgt[1], b.tgt[1], e), _mx(a.tgt[2], b.tgt[2], e)]);
   }
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0;
+  scene.environment = await studioLight;
 
   // ---- rim + ambient lights ----
   const coolRim = new THREE.DirectionalLight(0x16ffb4, 1.18); coolRim.position.set(-3, 1.4, -1.0); scene.add(coolRim);
@@ -1579,6 +1577,14 @@ export async function createEnderScene(canvas) {
     scene.background = bg;
   }
   function _resizeFront() { if (_frontR) sizeRenderer(_frontR, innerWidth, innerHeight, false); }
+
+  // The shared environment stores normalized radiance. A chess set clones
+  // materials across many nodes, so compensate once per unique material.
+  const materials = new Set();
+  scene.traverse(node => {
+    if (node.material?.isMeshStandardMaterial) materials.add(node.material);
+  });
+  for (const material of materials) material.envMapIntensity *= peakRadiance;
 
   // ---- public api ----
   function render() {

@@ -175,16 +175,12 @@
   .gearSec{position:relative;overflow:hidden}
   .gear-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
   .gear-back{z-index:0}                 /* behind the text */
-  .gear-front{z-index:3}                /* in front of the text */
-  /* NO z-index here on purpose: position:relative alone is NOT a stacking context, so the panel's
-     z-index:4 (below) can rise ABOVE the front-gear canvas (z-index:3) and never get covered, while
-     the left text still sits in the gear sandwich. Same grid + width as Step-03 for a consistent design. */
+  .gear-front{z-index:1;mask-image:linear-gradient(#000 24%, transparent 42%)}
   .gearSec .s1step{position:relative;
     display:grid;grid-template-columns:1fr 1.7fr;align-items:center;
     gap:clamp(24px,4vw,60px);max-width:1280px;margin:0 auto}
 
-  /* layering (no stacking-context trap on .s1step): back gears 0 → text 2 → front gears 3 → panel 4.
-     The text stays in the gear sandwich; the panel/animation always sits ABOVE the gears (never covered). */
+  /* Keep animated teeth clear of the heading and the board at every aspect ratio. */
   .gearSec .s1left{position:relative;z-index:2}
   /* ===== Beat 1 — the engine-in-your-browser demo (right side) ===== */
   .gearSec .s1right{position:relative;z-index:4;display:flex;flex-direction:column;align-items:flex-end;justify-content:center}

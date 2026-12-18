@@ -1,345 +1,159 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { fpsGate, QUALITY, registerRenderer, sizeRenderer } from './perf.js';
+import { QUALITY, onDemote, registerRenderer, sizeRenderer } from './perf.js';
+import { peakRadiance, studioLight } from './studio-light.js';
 
-const canvas=document.getElementById('c');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:QUALITY.antialias,alpha:true,powerPreference:'high-performance'});
-registerRenderer(renderer);   // perf manager sets pixel ratio (and can lower it live)
-sizeRenderer(renderer, innerWidth, innerHeight);
-renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.0;
-renderer.outputColorSpace=THREE.SRGBColorSpace;
+const canvas = document.getElementById('c');
+const slot = canvas.parentElement;
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: QUALITY.antialias });
+registerRenderer(renderer);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,0.1,100);
-camera.position.set(0,0,10);
-camera.lookAt(0,0,0);
-
-// lighting
-const hemi=new THREE.HemisphereLight(0xffffff,0x141414,0.5); scene.add(hemi);
-const key=new THREE.DirectionalLight(0xffffff,2.6); key.position.set(5,7,7); scene.add(key);
-const amberRim=new THREE.DirectionalLight(0xfdb153,1.3); amberRim.position.set(-4,1,-3); scene.add(amberRim);
-const coolFill=new THREE.DirectionalLight(0x9fb8d0,0.55); coolFill.position.set(-5,3,4); scene.add(coolFill);
-
-const _tl=new THREE.TextureLoader();
-const textureCache=new Map();
-const texturePromises=new Map();
-function textureKey(uri,srgb){ return `${uri}|${srgb?'srgb':'linear'}`; }
-function configureTexture(t,srgb){ t.flipY=false;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t; }
-async function ensureTexture(uri,srgb){
-  const key=textureKey(uri,srgb);
-  if(textureCache.has(key)) return textureCache.get(key);
-  if(!texturePromises.has(key)){
-    const pending=_tl.loadAsync(uri).then(async(t)=>{
-      // TextureLoader resolves on image load, but decode() is the stronger guarantee that the JPEG is
-      // fully decompressed before we ask either WebGL context to upload it.
-      if(t.image && typeof t.image.decode==='function') await t.image.decode();
-      configureTexture(t,srgb); textureCache.set(key,t); return t;
-    }).catch((err)=>{ texturePromises.delete(key); throw err; });
-    texturePromises.set(key,pending);
-  }
-  return texturePromises.get(key);
-}
-function tex(uri,srgb){
-  const t=textureCache.get(textureKey(uri,srgb));
-  if(!t) throw new Error(`Texture used before preload completed: ${uri}`);
-  return t;
-}
-function blackMat(P){ return new THREE.MeshStandardMaterial({ map:tex(P.base,true),normalMap:tex(P.nrm,false),metalnessMap:tex(P.mr,false),color:new THREE.Color(0x414141),roughness:0.33,metalness:0.5,envMapIntensity:1.0 }); }
-function whiteMat(P){ return new THREE.MeshStandardMaterial({ normalMap:tex(P.nrm,false),roughnessMap:tex(P.mr,false),color:new THREE.Color(0.82,0.77,0.66),roughness:0.34,metalness:0.05,envMapIntensity:0.9 }); }
-
-const loader=new GLTFLoader();
-const geoCache={};   // type -> normalized Object3D (centered, base at y=0, unit height)
-const geoPromises={};
-
-let pieceGroup=null;     // the on-screen piece wrapper
-let activeMat=null;      // current piece material (for live editing)
-let currentType='king';
-let isLight=document.body.classList.contains('light');
-let HERO_HEIGHT=4.6;   // world height the piece occupies
-// live-adjustable transform (editable via panel)
-const T={ posX:0, posY:0.25, posZ:1.7, scale:0.49, rotX:0, rotY:2.62, rotZ:0, camZ:10.3, fov:34 };
-// per-theme render presets (light = black knight, dark = white knight)
-const RENDER_PRESETS={
-  light:{ exposure:1.35, roughness:0.33, metalness:0.0, env:0.38, keyInt:6.0, amberInt:3.05, coolInt:3.0, shadow:0.38 },
-  dark: { exposure:0.96, roughness:1.0, metalness:0.32, env:1.6, keyInt:3.2, amberInt:1.6, coolInt:0.8, shadow:0.30 }
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1440 / 900, 0.1, 100);
+// The poster, CSS slot and camera share this framing. Nothing outside the
+// central 480 × 738 region of the original composition needs a drawing buffer.
+camera.setViewOffset(1440, 900, 540, 45, 480, 738);
+const transform = {
+  posX: 0.35, posY: 1.8, posZ: 1.7, scale: 0.7,
+  rotX: 0, rotY: 2.62, rotZ: 0, camZ: 10.3, fov: 34,
 };
-const R={ exposure:0.96, roughness:1.0, metalnessW:0.32, metalnessB:0.32, env:1.6,
-          keyInt:3.2, amberInt:1.6, coolInt:0.8, shadow:0.30, bgColor:null };
-function loadRenderPreset(themeName){
-  const p=RENDER_PRESETS[themeName]; if(!p) return;
-  R.exposure=p.exposure; R.roughness=p.roughness; R.metalnessW=p.metalness; R.metalnessB=p.metalness;
-  R.env=p.env; R.keyInt=p.keyInt; R.amberInt=p.amberInt; R.coolInt=p.coolInt; R.shadow=p.shadow;
-  renderer.toneMappingExposure=R.exposure;
-  key.intensity=R.keyInt; amberRim.intensity=R.amberInt; coolFill.intensity=R.coolInt;
-  if(shadowBlob) shadowBlob.material.opacity=R.shadow;
-  applyMaterial();
-  syncRenderSliders();
-}
-function syncRenderSliders(){
-  const set=(id,vid,v,fmt)=>{ const s=document.getElementById(id); if(s){s.value=v; const b=document.getElementById(vid); if(b)b.textContent=(fmt||(x=>(+x).toFixed(2)))(v);} };
-  set('r_exp','vr_exp',R.exposure); set('r_rough','vr_rough',R.roughness); set('r_metal','vr_metal',R.metalnessW);
-  set('r_env','vr_env',R.env); set('r_key','vr_key',R.keyInt); set('r_amber','vr_amber',R.amberInt);
-  set('r_cool','vr_cool',R.coolInt); set('r_shadow','vr_shadow',R.shadow);
+const key = new THREE.DirectionalLight(0xffffff);
+const rim = new THREE.DirectionalLight(0xfdb153);
+const fill = new THREE.DirectionalLight(0x9fb8d0);
+key.position.set(5, 7, 7);
+rim.position.set(-4, 1, -3);
+fill.position.set(-5, 3, 4);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x141414, 0.5), key, rim, fill);
+
+const textures = new THREE.TextureLoader();
+const assets = window.PIECES.knight;
+async function loadMap(url) {
+  const map = await textures.loadAsync(url);
+  map.flipY = false;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return map;
 }
 
-async function ensureGeo(type){
-  if(geoCache[type]) return geoCache[type];
-  if(!geoPromises[type]){
-    const P=window.PIECES[type];
-    geoPromises[type]=(async()=>{
-      const gltf=await loader.loadAsync(P.glb);   // load + meshopt decode + GLTF parse
-      const m=gltf.scene;
-      // normalize: center X/Z, base to y=0
-      let bx=new THREE.Box3().setFromObject(m); let c=bx.getCenter(new THREE.Vector3());
-      m.position.x-=c.x; m.position.z-=c.z; m.position.y-=bx.min.y;
-      // measure unit height
-      let bx2=new THREE.Box3().setFromObject(m); let sz=bx2.getSize(new THREE.Vector3());
-      geoCache[type]={ obj:m, height:sz.y };
-      return geoCache[type];
-    })().catch((err)=>{ delete geoPromises[type]; throw err; });
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const [{ scene: model }, environment, normalMap, roughnessMap] = await Promise.all([
+  loader.loadAsync(assets.glb), studioLight, loadMap(assets.nrm), loadMap(assets.mr),
+]);
+
+scene.environment = environment;
+
+const bounds = new THREE.Box3().setFromObject(model);
+model.scale.setScalar(4.6 / (bounds.max.y - bounds.min.y));
+model.position.y = -2.3;
+model.rotation.y = Math.PI / 2;
+const knight = new THREE.Group();
+knight.add(model);
+scene.add(knight);
+
+const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+let visible = false;
+let ready = false;
+let frame = 0;
+let last = 0;
+let dirty = true;
+let x = 0, y = 0, targetX = 0, targetY = 0;
+function canDraw() {
+  return ready && visible && QUALITY.hero && motion.matches && !document.hidden &&
+    !renderer.getContext().isContextLost();
+}
+function draw(now) {
+  frame = 0;
+  if (!canDraw()) return;
+  // CSS owns the continuous float. Only animate the mesh on arrival and
+  // during pointer input. Hold the last frame without redrawing when idle.
+  if (now - last >= 1000 / QUALITY.fpsCap - 1) {
+    const step = 1 - Math.exp(-Math.min(now - last, 100) / 180);
+    last = now;
+    x += step * (targetX - x);
+    y += step * (targetY - y);
+    const t = transform;
+    knight.position.set(t.posX, t.posY, t.posZ);
+    knight.rotation.set(t.rotX + y * 0.1, t.rotY + x * 0.22, t.rotZ);
+    knight.scale.setScalar(t.scale);
+    camera.position.set(x * 0.5, -y * 0.35, t.camZ);
+    camera.lookAt(0, 0, 0);
+    renderer.render(scene, camera);
+    if (dirty) slot.classList.add('live');
+    dirty = false;
   }
-  return geoPromises[type];
-}
-async function ensurePieceAssets(type){
-  const P=window.PIECES[type];
-  await Promise.all([
-    ensureGeo(type),
-    ensureTexture(P.base,true),
-    ensureTexture(P.nrm,false),
-    ensureTexture(P.mr,false),
-  ]);
-}
-
-// Generation tokens: overlapping async builds (a theme toggle firing while the initial GLB load is
-// still in flight — ui.js applies a saved theme at boot) used to EACH add their own piece group. The
-// superseded one kept a frozen, never-animated copy in the scene until refresh (the "ghost rook").
-// Only the latest call may mutate the scene; it also removes whatever is already there first.
-let pieceGen=0, backGen=0;
-async function setPiece(type){
-  currentType=type;
-  const gen=++pieceGen;
-  const P=window.PIECES[type];
-  await ensurePieceAssets(type);
-  const g=geoCache[type];
-  if(gen!==pieceGen) return;   // a newer setPiece superseded this one mid-load
-  // remove old
-  if(pieceGroup){ activeMat.dispose(); scene.remove(pieceGroup); pieceGroup=null; }
-  const inst=g.obj.clone(true);
-  const mat = isLight ? blackMat(P) : whiteMat(P);   // dark theme -> white piece, light -> black
-  mat.transparent=true;
-  activeMat=mat;
-  applyMaterial();
-  inst.traverse(o=>{ if(o.isMesh) o.material=mat; });
-  // scale so the piece is exactly HERO_HEIGHT tall
-  const s=HERO_HEIGHT/g.height;
-  inst.scale.setScalar(s);
-  // Recenter the transformed model. The GLBs have different pivot offsets.
-  inst.position.sub(new THREE.Box3().setFromObject(inst, true).getCenter(new THREE.Vector3()));
-  // knight faces profile
-  if(type==='knight') inst.rotation.y = Math.PI/2;
-  const wrap=new THREE.Group(); wrap.add(inst);
-  scene.add(wrap); pieceGroup=wrap;
-  applyTransform();
-}
-
-
-function applyTransform(){
-  if(!pieceGroup) return;
-  pieceGroup.position.set(T.posX, T.posY, T.posZ);
-  // base rotation stored on the inner mesh; here we add user rotation
-  pieceGroup.rotation.set(T.rotX, T.rotY, T.rotZ);
-  pieceGroup.userData.userScale=T.scale;
-  camera.position.z=T.camZ; camera.fov=T.fov; camera.updateProjectionMatrix();
-}
-window.setPieceTransform=(k,v)=>{ T[k]=v; applyTransform(); };
-window.getPieceTransform=()=>JSON.parse(JSON.stringify(T));
-
-
-function applyMaterial(){
-  if(!activeMat) return;
-  activeMat.roughness=R.roughness;
-  activeMat.metalness = isLight ? R.metalnessB : R.metalnessW;
-  activeMat.envMapIntensity=R.env;
-  activeMat.needsUpdate=true;
-  renderer.toneMappingExposure=R.exposure;
-}
-window.setRender=(k,v)=>{ R[k]=v;
-  if(k==='exposure') renderer.toneMappingExposure=v;
-  else if(k==='keyInt') key.intensity=v;
-  else if(k==='amberInt') amberRim.intensity=v;
-  else if(k==='coolInt') coolFill.intensity=v;
-  else if(k==='shadow'){ if(shadowBlob) shadowBlob.material.opacity=v; }
-  else applyMaterial();
-};
-window.getRender=()=>JSON.parse(JSON.stringify(R));
-window.setBgColor=(hex)=>{ R.bgColor=hex; document.getElementById('canvasBg').style.background = hex==='transparent'?'transparent':hex; };
-
-// soft contact shadow under the piece (a blurred radial sprite on a plane)
-let shadowBlob=null;
-(function(){
-  const cv=document.createElement('canvas'); cv.width=cv.height=256;
-  const x=cv.getContext('2d');
-  const g=x.createRadialGradient(128,128,0,128,128,128);
-  g.addColorStop(0,'rgba(0,0,0,0.55)'); g.addColorStop(0.5,'rgba(0,0,0,0.22)'); g.addColorStop(1,'rgba(0,0,0,0)');
-  x.fillStyle=g; x.beginPath(); x.ellipse(128,128,128,90,0,0,6.28); x.fill();
-  const t=new THREE.CanvasTexture(cv);
-  shadowBlob=new THREE.Mesh(new THREE.PlaneGeometry(4,2.6), new THREE.MeshBasicMaterial({map:t,transparent:true,opacity:0,depthWrite:false}));
-  shadowBlob.rotation.x=-Math.PI/2;
-  scene.add(shadowBlob);
-})();
-
-
-// ===== BACK SCENE (bishop + rook behind the text) =====
-const canvasB=document.getElementById('cBack');
-const rendererB=new THREE.WebGLRenderer({canvas:canvasB,antialias:QUALITY.antialias,alpha:true,powerPreference:'high-performance'});
-registerRenderer(rendererB);
-sizeRenderer(rendererB, innerWidth, innerHeight);
-rendererB.toneMapping=THREE.ACESFilmicToneMapping; rendererB.toneMappingExposure=1.0; rendererB.outputColorSpace=THREE.SRGBColorSpace;
-const sceneB=new THREE.Scene();
-const camB=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,0.1,100); camB.position.set(0,0,10); camB.lookAt(0,0,0);
-sceneB.add(new THREE.HemisphereLight(0xffffff,0x141414,0.5));
-const keyB=new THREE.DirectionalLight(0xffffff,2.2); keyB.position.set(5,7,7); sceneB.add(keyB);
-const amberB=new THREE.DirectionalLight(0xfdb153,1.0); amberB.position.set(-4,1,-3); sceneB.add(amberB);
-const environmentTargets=[];
-async function prepareEnvironments(){
-  const {RoomEnvironment}=await import('three/addons/environments/RoomEnvironment.js');
-  const make=(targetRenderer,intensity,targetScene)=>{
-    const pmrem=new THREE.PMREMGenerator(targetRenderer);
-    pmrem.compileCubemapShader();
-    const room=new RoomEnvironment();
-    const target=pmrem.fromScene(room,0.04);
-    environmentTargets.push(target); // keep the render target alive for as long as the scenes use it
-    targetScene.environment=target.texture;
-    targetScene.environmentIntensity=intensity;
-    room.dispose(); pmrem.dispose();
-  };
-  make(renderer,0.5,scene);
-  make(rendererB,0.4,sceneB);
-}
-// transforms for the two bg pieces (editable)
-const TB={ posX:-4.55, posY:1.65, posZ:-1, scale:0.46, rotX:0.62, rotY:-1.3, rotZ:0 };  // bishop
-const TR={ posX: 4.85, posY:-1.86, posZ:-2.4, scale:0.48, rotX:0.4, rotY:0.32, rotZ:0 };  // rook
-let bishopG=null, rookG=null;
-async function buildBackPieces(){
-  const gen=++backGen;
-  await Promise.all([ensurePieceAssets('bishop'),ensurePieceAssets('rook')]);
-  const gb=geoCache.bishop;
-  const gr=geoCache.rook;
-  if(gen!==backGen) return;    // superseded mid-load (theme toggled) — the newer call owns the scene
-  if(bishopG){ bishopG.userData.mat.dispose(); sceneB.remove(bishopG); bishopG=null; }
-  if(rookG){ rookG.userData.mat.dispose(); scene.remove(rookG); rookG=null; }
-  // bishop
-  const bi=gb.obj.clone(true);
-  const matB = isLight ? blackMat(window.PIECES.bishop) : whiteMat(window.PIECES.bishop);
-  matB.transparent=true;
-  const sB=4.0/gb.height; bi.scale.setScalar(sB); bi.position.sub(new THREE.Box3().setFromObject(bi, true).getCenter(new THREE.Vector3()));
-  bi.traverse(o=>{ if(o.isMesh) o.material=matB; });
-  bishopG=new THREE.Group(); bishopG.add(bi); bishopG.userData.mat=matB; sceneB.add(bishopG);
-  // rook -> FRONT scene (positive z, over the text)
-  const ri=gr.obj.clone(true);
-  const matR = isLight ? blackMat(window.PIECES.rook) : whiteMat(window.PIECES.rook);
-  matR.transparent=true;
-  const sR=4.0/gr.height; ri.scale.setScalar(sR); ri.position.sub(new THREE.Box3().setFromObject(ri, true).getCenter(new THREE.Vector3()));
-  ri.traverse(o=>{ if(o.isMesh) o.material=matR; });
-  rookG=new THREE.Group(); rookG.add(ri); rookG.userData.mat=matR; scene.add(rookG);
-  applyBack();
-}
-function applyBack(){
-  if(bishopG){ bishopG.position.set(TB.posX,TB.posY,TB.posZ); bishopG.rotation.set(TB.rotX,TB.rotY,TB.rotZ); bishopG.scale.setScalar(TB.scale); }
-  if(rookG){ rookG.position.set(TR.posX,TR.posY,TR.posZ); rookG.rotation.set(TR.rotX,TR.rotY,TR.rotZ); rookG.scale.setScalar(TR.scale); }
-}
-window.warmUpRender=()=>{ try{ if(typeof rendererB!=="undefined"&&sceneB&&camB) rendererB.render(sceneB,camB); renderer.render(scene,camera); }catch(e){} };
-window.setBackTransform=(which,k,v)=>{ (which==='bishop'?TB:TR)[k]=v; applyBack(); };
-window.getBackTransform=()=>({bishop:JSON.parse(JSON.stringify(TB)),rook:JSON.parse(JSON.stringify(TR))});
-
-// Decode only the three visible pieces. The finale loads its own assets on approach.
-await MeshoptDecoder.ready;
-loader.setMeshoptDecoder(MeshoptDecoder);
-await Promise.all([prepareEnvironments(), setPiece(window.HERO_PIECE), buildBackPieces()]);
-loadRenderPreset(isLight ? 'light' : 'dark');
-
-// expose controls
-window.setHeroPiece=(type)=>{ setPiece(type); };
-window.setHeroTheme=(light)=>{ if(isLight===light){ loadRenderPreset(light?"light":"dark"); return; } isLight=light; loadRenderPreset(light?"light":"dark"); if(pieceGroup) setPiece(currentType);
-  // rebuild bishop+rook so their color follows the theme (white on dark, black on light);
-  // buildBackPieces removes the existing groups itself and is generation-guarded against overlap
-  buildBackPieces();
-};
-
-// scroll progress + mouse parallax
-window.heroProgress ??= 1;   // canvas scrolls away naturally now; pieces stay full
-window.heroMotion=true;
-let mx=0,my=0,tmx=0,tmy=0;
-addEventListener('mousemove',e=>{ tmx=(e.clientX/innerWidth-0.5); tmy=(e.clientY/innerHeight-0.5); });
-
-const clock=new THREE.Clock();
-// Only the hero is on-screen at the top; once it has scrolled fully away there's nothing to draw,
-// so skip BOTH hero renderers (front + back) entirely. This is the single biggest scroll win —
-// off-screen the hero used to keep rendering two WebGL scenes every frame forever.
-const heroSec=document.getElementById('heroSec');
-let visible=true;
-new IntersectionObserver(([entry])=>{ visible=entry.isIntersecting; }).observe(heroSec);
-const wide=matchMedia('(min-aspect-ratio: 6/5) and (min-width: 860px) and (min-height: 540px) and (prefers-reduced-motion: no-preference)');
-const heroGate=fpsGate();   // cap below display refresh — two full-screen contexts shouldn't draw at 144Hz
-function animate(){
-  requestAnimationFrame(animate);
-  if(!QUALITY.hero || !wide.matches || document.hidden) return;         // perf watchdog can disable the hovering hero live
-  if(!visible) return;
-  if(!heroGate()) return;           // throttle the render; motion is clock-based so it stays correct
-  const et=clock.getElapsedTime();
-  const Pr=Math.max(0,Math.min(1,window.heroProgress));
-  mx+=(tmx-mx)*0.05; my+=(tmy-my)*0.05;
-  if(pieceGroup){
-    const mo=window.heroMotion!==false;
-    // base transform from T, plus subtle motion + mouse parallax + scroll exit
-    pieceGroup.rotation.x = T.rotX + my*0.10;
-    pieceGroup.rotation.y = T.rotY + (mo?Math.sin(et*0.16)*0.16:0) + mx*0.22;
-    pieceGroup.rotation.z = T.rotZ;
-    pieceGroup.position.x = T.posX;
-    pieceGroup.position.y = T.posY + (mo?Math.sin(et*0.38)*0.05:0) + (1-Pr)*4;
-    pieceGroup.position.z = T.posZ;
-    const sc = T.scale*Math.min(1, camera.aspect / 1.6)*(0.85+0.15*Pr);   // subtle scale + intro grow
-    pieceGroup.scale.setScalar(sc);
-    // FADE the knight as it scrolls up (cleaner than just moving off)
-    const fade = Math.max(0, Math.min(1, (Pr-0.15)/0.55));   // fully faded by ~15% scroll
-    if(activeMat) activeMat.opacity = fade;
-    pieceGroup.visible = fade>0.01;
-    if(shadowBlob){ shadowBlob.position.set(T.posX, T.posY-2.3*T.scale, T.posZ); shadowBlob.visible=fade>0.1 && R.shadow>0; shadowBlob.material.opacity=R.shadow*fade; }
+  if (dirty || Math.abs(x - targetX) + Math.abs(y - targetY) > 0.002) {
+    frame = requestAnimationFrame(draw);
   }
-  // back pieces: subtle drift + same mouse parallax, render back scene
-  if(bishopG){ const mo=window.heroMotion!==false;
-    bishopG.rotation.y = TB.rotY + (mo? et*0.18 : 0);
-    bishopG.rotation.z = TB.rotZ + (mo? Math.sin(et*0.4)*0.06 : 0);
-    bishopG.position.x = TB.posX + (mo? Math.sin(et*0.35)*0.12 : 0) - (1-Pr)*3.2;   // slide LEFT out of frame
-    bishopG.position.y = TB.posY + (mo? Math.cos(et*0.28)*0.12 : 0) + (1-Pr)*1.5;
-    bishopG.scale.setScalar(TB.scale);
-    const bf = Math.max(0, Math.min(1, (Pr-0.12)/0.5));    // fade as it leaves
-    if(bishopG.userData.mat) bishopG.userData.mat.opacity = bf;
-    bishopG.visible = bf>0.01;
-  }
-  if(rookG){ const mo=window.heroMotion!==false;
-    rookG.rotation.y = TR.rotY + (mo? et*0.15 : 0);
-    rookG.rotation.z = TR.rotZ + (mo? Math.cos(et*0.45+1)*0.05 : 0);
-    rookG.position.x = TR.posX + (mo? Math.cos(et*0.32+1)*0.12 : 0) + (1-Pr)*3.2;   // slide RIGHT out of frame
-    rookG.position.y = TR.posY + (mo? Math.sin(et*0.3+1)*0.12 : 0) + (1-Pr)*1.5;
-    rookG.scale.setScalar(TR.scale);
-    const rf = Math.max(0, Math.min(1, (Pr-0.12)/0.5));    // fade as it leaves
-    if(rookG.userData.mat) rookG.userData.mat.opacity = rf;
-    rookG.visible = rf>0.01;
-  }
-  camB.position.x += (mx*0.7 - camB.position.x)*0.04; camB.position.y += (-my*0.5 - camB.position.y)*0.04; camB.lookAt(0,0,0);
-  rendererB.render(sceneB,camB);
-  // camera subtle parallax
-  camera.position.x += (mx*0.5 - camera.position.x)*0.04;
-  camera.position.y += (-my*0.35 - camera.position.y)*0.04;
-  camera.lookAt(0,0,0);
-  renderer.render(scene,camera);
 }
-animate();
+function wake() {
+  if (!canDraw()) return;
+  dirty = true;
+  if (!frame) frame = requestAnimationFrame(draw);
+}
+function positionCamera() {
+  camera.fov = transform.fov;
+  camera.updateProjectionMatrix();
+  wake();
+}
+positionCamera();
+if (import.meta.env.DEV) {
+  window.getPieceTransform = () => ({ ...transform });
+  window.setPieceTransform = (key, value) => { transform[key] = value; positionCamera(); };
+}
+new ResizeObserver(() => {
+  sizeRenderer(renderer, slot.clientWidth, slot.clientHeight);
+  wake();
+}).observe(slot);
+new IntersectionObserver(([entry]) => {
+  visible = entry.isIntersecting;
+  wake();
+}).observe(slot);
+addEventListener('pointermove', event => {
+  if (!visible || !event.isPrimary || event.pointerType === 'touch') return;
+  targetX = 2 * event.clientX / innerWidth - 1;
+  targetY = 2 * event.clientY / innerHeight - 1;
+  wake();
+}, { passive: true });
+document.addEventListener('pointerleave', () => { targetX = targetY = 0; wake(); });
+document.addEventListener('visibilitychange', wake);
+motion.addEventListener('change', wake);
+onDemote(wake);
+canvas.addEventListener('webglcontextlost', () => slot.classList.remove('live'));
+canvas.addEventListener('webglcontextrestored', wake);
 
-addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); sizeRenderer(renderer, innerWidth, innerHeight); camB.aspect=innerWidth/innerHeight; camB.updateProjectionMatrix(); sizeRenderer(rendererB, innerWidth, innerHeight); });
-
-// The theme can change while a model is downloading.
+let material;
+let baseMap;
+let generation = 0;
+async function setTheme(light) {
+  const current = ++generation;
+  ready = false;
+  slot.classList.remove('live');
+  let map = null;
+  if (light) {
+    // Dark mode needs only the surface maps. Share pending requests across
+    // quick theme switches, but only let the last switch change the scene.
+    baseMap ??= loadMap(assets.base).catch(error => { baseMap = null; throw error; });
+    map = await baseMap;
+    map.colorSpace = THREE.SRGBColorSpace;
+  }
+  if (current !== generation) return;
+  renderer.toneMappingExposure = light ? 2.2 : 0.96;
+  key.intensity = light ? 6 : 3.2;
+  rim.intensity = light ? 3.05 : 1.6;
+  fill.intensity = light ? 3 : 0.8;
+  material?.dispose();
+  material = new THREE.MeshStandardMaterial({
+    normalMap, roughnessMap, roughness: 1,
+    color: light ? 0x161616 : new THREE.Color(0.82, 0.77, 0.66),
+    map,
+    metalness: light ? 0 : 0.32,
+    envMapIntensity: peakRadiance * (light ? 0.98 : 1.6),
+  });
+  model.traverse(node => { if (node.isMesh) node.material = material; });
+  ready = true;
+  wake();
+}
+window.setHeroTheme = light => setTheme(light).catch(error => console.warn('Using knight portrait', error));
 window.setHeroTheme(document.body.classList.contains('light'));

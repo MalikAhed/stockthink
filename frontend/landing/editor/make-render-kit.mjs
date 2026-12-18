@@ -21,7 +21,9 @@ mkdirSync(KIT + '/landing/models', { recursive: true });
 mkdirSync(KIT + '/landing/textures', { recursive: true });
 
 // scene + studio modules (run in the browser; `three` via importmap in studio.html)
-for (const f of ['pieces.js', 'perf.js', 'ender-scene.js', 'ender-board.js', 'board-layout.js']) cpSync(L(f), KIT + '/' + f);
+for (const f of ['pieces.js', 'perf.js', 'studio-light.js', 'ender-scene.js', 'ender-board.js', 'board-layout.js']) cpSync(L(f), KIT + '/' + f);
+mkdirSync(KIT + '/posters', { recursive: true });
+cpSync(L('posters/lightmap.svg'), KIT + '/posters/lightmap.svg');
 cpSync(L('record/studio.html'), KIT + '/record/studio.html');
 cpSync(L('record/studio.js'), KIT + '/record/studio.js');
 // the Node-side recorder + encoder (portable: GL=gpu, URLPATH, system-ffmpeg fallback)

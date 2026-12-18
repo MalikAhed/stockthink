@@ -366,19 +366,17 @@ import { pieceClass } from './demo-pieces.js';
   }
 
   /* =================== STEP 4: a "good" move, then the BEST move ===================
-     Engine-verified position (Stockfish 18, depth 18): White to move.
-       FEN r1qr2k1/pb3ppp/1p6/2pN4/4P3/8/PP3PPP/R2Q1RK1 w
-     Good = Qf3 (quiet, keeps it level, eval ~0.0). Best = Ne7+ (engine #1, +3.2):
-     a knight check that FORKS the king (g8) and queen (c8), winning the queen for
-     the knight. Story: good move ticked → "Show best move" button → cursor clicks →
-     the good line is struck/greyed/faded → the engine reveals Ne7+ and explains it. */
+     FEN r1qr2k1/pb3ppp/1p6/2pN4/4P3/8/PP1R1PPP/3Q1RK1 w - - 0 18
+     Stockfish 18 Lite, depth 16, from the diagram (White to move).
+     18.Qf3 Qe6 is level. 18.Ne7+ Kh8 19.Nxc8 Rdxc8 scores +5.02.
+     The rook on d2 prevents a counterattack on White's queen. */
   const POS4={
     a8:'br', c8:'bq', d8:'br', g8:'bk',
     a7:'bp', b7:'bb', f7:'bp', g7:'bp', h7:'bp',
     b6:'bp', c5:'bp',
     d5:'wn', e4:'wp',
     a2:'wp', b2:'wp', f2:'wp', g2:'wp', h2:'wp',
-    a1:'wr', d1:'wq', f1:'wr', g1:'wk' };
+    d2:'wr', d1:'wq', f1:'wr', g1:'wk' };
   function buildBoard4(){
     const b=$('board4'); if(!b) return;
     let h='';
@@ -458,9 +456,9 @@ import { pieceClass } from './demo-pieces.js';
     if(fl) fl.setAttribute('d','M0,18 L10,17 L20,18 L30,16 L41,17 L52,15 L63,17 L74,16 L84,18 L92,12 L100,7 L100,36 L0,36 Z');
     if(dt){ dt.setAttribute('cx','100'); dt.setAttribute('cy','7'); dt.setAttribute('opacity','1'); }
   }
-  const GOOD_TOKENS=[ {mv:'Qf3',code:'wq'}, ' keeps it safe — but it misses a far stronger move.' ];
-  const BEST_CHECK_TOKENS=[ {mv:'Ne7+',code:'wn'}, ' is a royal fork — the knight checks the king and hits the queen at the same time.' ];
-  const BEST_CAP_TOKENS=[ 'Now ', {mv:'Nxc8',code:'wn'}, ' grabs the queen — a whole queen for a knight.' ];
+  const GOOD_TOKENS=[ {mv:'Qf3',code:'wq'}, ' gives Black time to escape with Qe6.' ];
+  const BEST_CHECK_TOKENS=[ {mv:'Ne7+',code:'wn'}, ' checks the king and attacks the queen.' ];
+  const BEST_CAP_TOKENS=[ 'Now ', {mv:'Nxc8',code:'wn'}, ' wins the queen for a knight.' ];
   // ---- move log (chess-analysis-tab style) ----
   const S4_PC={K:'k',Q:'q',R:'r',B:'b',N:'n'};
   function mlPiece(mv,color){ const m=S4_PC[mv[0]]; return m?('<piece class="ml-pico '+pieceClass(color+m)+'"></piece>'+mv.slice(1)):mv; }
@@ -505,11 +503,11 @@ import { pieceClass } from './demo-pieces.js';
       placeAt($('s4King'),'h8'); const kn=$('s4Knight'); if(kn) kn.style.opacity='0';
       const bq=$('s4BlackQ'); if(bq) bq.style.opacity='0'; placeAt($('s4BlackR'),'c8');
       s4badgeAt('c8'); $('s4Badge')?.classList.add('show'); s4hi('s4Green','c8',true);
-      s4eval('73%','-3.2','+3.2','bot'); s4head('best.svg','Best move','wn','xc8'); s4spikeGraph();
+      s4eval('78%','-5.0','+5.0','bot'); s4head('best.svg','Best move','wn','xc8'); s4spikeGraph();
       $('s4Idle')?.classList.add('hide'); $('s4CardHead')?.classList.add('show');
-      const tx=$('s4Text'); if(tx) tx.innerHTML=inlineMove('Nxc8','wn')+REV_ESC(' wins the queen for a knight — and ')+inlineMove('Rxc8','br')+REV_ESC(' can only recapture.');
+      const tx=$('s4Text'); if(tx) tx.innerHTML=inlineMove('Nxc8','wn')+REV_ESC(' wins the queen for a knight.');
       s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-best">'+mlPiece('Ne7+','w')+'<img class="ml-badge" src="'+badges+'best.svg"></span><span class="ml-b">'+mlPiece('Kh8','b')+'</span>');
-      s4mlAdd('<span class="ml-num">19</span><span class="ml-w ml-best">'+mlPiece('Nxc8','w')+'</span><span class="ml-b ml-best">'+mlPiece('Rxc8','b')+'<img class="ml-badge" src="'+badges+'best.svg"></span>');
+      s4mlAdd('<span class="ml-num">19</span><span class="ml-w ml-best">'+mlPiece('Nxc8','w')+'</span><span class="ml-b ml-best">'+mlPiece('Rdxc8','b')+'<img class="ml-badge" src="'+badges+'best.svg"></span>');
   }
   // The review cinematic body — registered on revReel (build); resetBest is its reset hook.
   function playBestBuild(){
@@ -563,16 +561,16 @@ import { pieceClass } from './demo-pieces.js';
           const bq=$('s4BlackQ'); if(bq) bq.style.opacity='0';
           $('s4ForkQ')?.classList.remove('on'); s4hi('s4Green','c8',true);
           s4badgeAt('c8'); $('s4Badge')?.classList.add('show');
-          s4eval('73%','-3.2','+3.2','bot'); s4head('best.svg','Best move','wn','xc8'); s4spikeGraph();
+          s4eval('78%','-5.0','+5.0','bot'); s4head('best.svg','Best move','wn','xc8'); s4spikeGraph();
           s4mlAdd('<span class="ml-num">19</span><span class="ml-w ml-best">'+mlPiece('Nxc8','w')+'</span><span class="ml-b" id="s4mlBlack2"></span>','s4mlCapRow'); }, 'Nxc8 wins Q');
         // c) the explanation types out
         at4(2500,()=>{ const tx=$('s4Text'); if(tx) tx.innerHTML=''; $('s4Caret')?.classList.add('on');
           s4type($('s4Text'),BEST_CAP_TOKENS,()=>{ at4(300,()=>$('s4Caret')?.classList.remove('on')); }); }, 'type · cap');
-        // d) Black's only reply: Rxc8 recaptures the knight (best by Black) — badge re-pops for the move
+        // d) Black replies: Rdxc8 recaptures the knight (best by Black) — badge re-pops for the move
         at4(4400,()=>{ s4hi('s4HiFrom','d8',true); s4hi('s4HiTo','c8',true);
           const kn=$('s4Knight'); if(kn) kn.style.opacity='0';   // knight is captured
           placeAt($('s4BlackR'),'c8'); $('s4Badge')?.classList.remove('show');
-          const mb=$('s4mlBlack2'); if(mb){ mb.innerHTML=mlPiece('Rxc8','b')+'<img class="ml-badge" src="'+badges+'best.svg">'; mb.classList.add('ml-best'); } }, 'Rxc8 reply');
+          const mb=$('s4mlBlack2'); if(mb){ mb.innerHTML=mlPiece('Rdxc8','b')+'<img class="ml-badge" src="'+badges+'best.svg">'; mb.classList.add('ml-best'); } }, 'Rdxc8 reply');
         at4(4800,()=>{ s4badgeAt('c8'); $('s4Badge')?.classList.add('show'); s4hi('s4HiFrom',null,false); s4hi('s4HiTo',null,false); });
         // e) "Back to game analysis" → cursor clicks → return to the original game
         at4(5800,()=>{ $('s4NextBtn')?.classList.add('show'); }, '→ Back to game');
@@ -638,7 +636,7 @@ import { pieceClass } from './demo-pieces.js';
       r+='<rect class="engn '+(n.f?'engn-f':'engn-o')+'" x="'+x+'" y="'+y+'" width="'+n.s+'" height="'+n.s+'" rx="2.6"></rect>'; });
     svg.innerHTML=e+r; }
   // short, engine-true line about the move (Nxf7 hits both the queen on d8 and rook on h8)
-  const ENG_EXPL='Knight to f7 — a fork on the queen and rook.';
+  const ENG_EXPL='Nxf7 forks queen and rook. After Kxf7, Qf3+ keeps the king exposed.';
   function engTypeExpl(){ const sk=$('engSkel'), tx=$('engExpText'); if(!tx) return;
     if(sk) sk.style.display='none'; tx.style.display='block'; tx.classList.remove('done'); let c=0;
     const h=ev7(28,()=>{ if(c<=ENG_EXPL.length){ tx.textContent=ENG_EXPL.slice(0,c); c++; }

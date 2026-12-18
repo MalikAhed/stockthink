@@ -1,20 +1,6 @@
-// The headline, review links and piece portraits work before any scripts load.
-// Demo timelines and the optional WebGL presentation have separate load budgets.
+// The HTML, fonts and static frames are independent of WebGL startup.
 import './ui.js';
 import './scroll-engine.js';
-
-window.HERO_READY = true;
-const mode = document.querySelector('.mode');
-const cinematic = new URLSearchParams(location.search).get('view') === '3d';
-const presentation = matchMedia('(min-aspect-ratio: 6/5) and (min-width: 860px) and (min-height: 540px) and (prefers-reduced-motion: no-preference)');
-presentation.addEventListener('change', () => { mode.hidden = !presentation.matches && !cinematic; });
-if (presentation.matches || cinematic) {
-  mode.hidden = false;
-  if (cinematic) {
-    mode.href = './';
-    mode.textContent = 'Exit 3D';
-  }
-}
 
 function near(selector, load, screensAhead = 1) {
   const section = document.querySelector(selector);
@@ -36,34 +22,35 @@ else addEventListener('scroll', loadDemos, { passive: true, once: true });
 near('#n2rFit', () => import('./number-to-reason.js'));
 
 async function startPresentation() {
+  if (navigator.connection?.saveData || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const { QUALITY, startWatchdog } = await import('./perf.js');
-  if (!QUALITY.hero) {
-    mode.textContent = '3D unavailable · Exit';
-    return;
-  }
+  if (!QUALITY.hero) return;
   await import('./pieces.js');
-  await import('./scene.js');
-  document.body.classList.add('live-hero');
   startWatchdog();
+  near('.portrait.knight', () => import('./scene.js'), 0);
   if (QUALITY.gears) {
     near('.gearSec', () => import('./gears.js'));
     near('.sf-stage', () => import('./logoGears.js'));
   }
   if (QUALITY.cinema) {
     near('section.ender', async () => {
-      const { enderReady } = await import('./ender.js');
-      await enderReady;
+      try {
+        const { enderReady } = await import('./ender.js');
+        await enderReady;
+      } catch (error) {
+        document.querySelector('section.ender').hidden = true;
+        throw error;
+      }
     }, 2);
   }
 }
 
-if (cinematic && presentation.matches) {
-  startPresentation().catch(error => {
-    mode.textContent = '3D unavailable · Exit';
-    document.body.classList.add('lite-cinema', 'lite-gears');
-    console.warn('Using the static presentation', error);
-  });
-}
+// Let the entrance animation finish before probing WebGL. Its final frame
+// is also the placeholder shown while a slow network delivers the mesh.
+const entrance = document.querySelector('.portrait.knight').getAnimations?.() || [];
+Promise.allSettled(entrance.filter(a => a.animationName === 'grow').map(a => a.finished))
+  .then(startPresentation)
+  .catch(error => console.warn('Using static chess pieces', error));
 
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('edit')) {
   import('./editor/editor.js');

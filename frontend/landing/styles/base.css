@@ -35,8 +35,6 @@
   #amb2{position:fixed;width:42vw;height:42vw;border-radius:50%;z-index:0;pointer-events:none;
     background:radial-gradient(circle,rgba(253,177,83,0.14),transparent 65%);filter:blur(40px);bottom:-12vw;right:-8vw}
 
-  #c{position:absolute;inset:0;z-index:4;width:100vw;height:100vh;pointer-events:none}
-  #cBack{position:absolute;inset:0;z-index:2;width:100vw;height:100vh;pointer-events:none}
 
   /* hero wordmark - split, king sits between via z-layering */
   #hero{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;transform:translateY(var(--hero-y))}
@@ -147,7 +145,7 @@
     z-index:0;pointer-events:none;box-shadow:var(--card-shadow);background:var(--bg);transition:background .4s}
   /* clip the fixed visual layers to the card by giving the card-clipping mask.
      Since fixed layers ignore parent overflow, we instead use a rounded clip-path on each. */
-  #canvasBg,#c,#cBack,#hero,#grain,#vignette,#amb1,#amb2{
+  #canvasBg,#hero,#grain,#vignette,#amb1,#amb2{
     clip-path: inset(var(--card-top) var(--card-side) var(--card-bottom) var(--card-side) round var(--card-radius) var(--card-radius) 0 0);
   }
 
@@ -180,7 +178,7 @@
   .sec{position:relative;width:100%;min-height:100vh;display:flex;align-items:center;justify-content:center}
   /* hero section holds the 3D canvas inside it (scrolls away naturally) */
   .sec.hero{overflow:hidden}
-  .sec.hero #c, .sec.hero #cBack, .sec.hero #canvasBg{position:absolute}
+  .sec.hero #canvasBg{position:absolute}
   /* §1 sections: editorial grid (left text / right demo) */
   .s1sec{padding:0}
   .s1sec .s1step{position:relative;inset:auto;width:100%;max-width:1200px;margin:0 auto;

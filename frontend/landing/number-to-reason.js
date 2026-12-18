@@ -3,7 +3,7 @@
 //   ① a Mac desktop with a VS Code project — camera zooms into the IDE; Stockfish runs complex UCI
 //      live in the integrated terminal  →  ② its output is saved as analysis.json and StockThink
 //      reformats it into readable facts in the editor  →  ③ those facts are matched against a pattern
-//      table (% + red→yellow→green heat map)  →  ④ the StockThink app appears, then we zoom into the
+//      table (yes/no)  →  ④ the StockThink app appears, then we zoom into the
 //      explanation. Theme-aware stage; the IDE/terminal stay dark by design.
 import { Reel, Scrubber } from './scrub.js';
 import { pieceClass } from './demo-pieces.js';
@@ -23,49 +23,42 @@ import { pieceClass } from './demo-pieces.js';
   };
   const CHAR = 9, ROW_STEP = 85, SCORE_STEP = 360;
 
-  // A real Stockfish UCI session — launch, set the position, search, get the eval + best move.
+  // Excerpt from a Stockfish 18 Lite single-thread search. Scores are from White’s perspective.
   // Kept short on purpose: the long banner/seldepth/nodes/nps strings only padded the typing time.
   const TERM = [
     { pr: '$', t: './stockfish' },
     { t: 'Stockfish 18', cls: 'di' },
-    { pr: '>', t: 'position fen 3q2k1/1pp2ppp/3b4/8/2B1P3/8/PP3PPP/3R2K1 w' },
-    { pr: '>', t: 'go depth 20' },
-    { t: 'info depth 20 score cp 312 pv e4e5', cls: 'di' },
+    { pr: '>', t: 'position fen 3q2k1/1pp2ppp/3b4/8/2B1P3/8/PP3PPP/3R2K1 w - - 1 18' },
+    { pr: '>', t: 'go depth 16' },
+    { t: 'info depth 16 score cp -65 pv e4e5 h7h5 e5d6 c7d6', cls: 'di' },
     { t: 'bestmove e4e5', cls: 'gd' },
   ];
-  const CODE_PY = '<span class="cm"># analyse.py — run Stockfish on the position</span>\n'
-    + '<span class="kw">import</span> chess.engine\n'
-    + 'sf   = chess.engine.<span class="fn">popen</span>(<span class="st">"./stockfish"</span>)\n'
-    + 'info = sf.<span class="fn">analyse</span>(board, depth=<span class="nu">30</span>)\n'
-    + '<span class="fn">save_json</span>(info, <span class="st">"analysis.json"</span>)';
-  const CODE_JSON = '{\n  <span class="ppt">"depth"</span>: <span class="nu">20</span>,\n'
-    + '  <span class="ppt">"score_cp"</span>: <span class="nu">312</span>,\n'
+  const CODE_PY = '<span class="cm"># Pseudocode — replay a sample line</span>\n'
+    + '<span class="kw">for</span> move in engine.best_line(board):\n'
+    + '    board.<span class="fn">push</span>(move)\n'
+    + '    <span class="fn">check_threats</span>(board)\n'
+    + '<span class="fn">explain</span>(board, engine.best_line)';
+  const CODE_JSON = '{\n  <span class="ppt">"depth"</span>: <span class="nu">16</span>,\n'
+    + '  <span class="ppt">"score_cp"</span>: <span class="nu">-65</span>,\n'
     + '  <span class="ppt">"bestmove"</span>: <span class="st">"e4e5"</span>,\n'
-    + '  <span class="ppt">"pv"</span>: [<span class="st">"e4e5"</span>]\n}';
+    + '  <span class="ppt">"pv"</span>: [<span class="st">"e4e5", "h7h5", "e5d6", "c7d6"</span>]\n}';
   const CODE_FACTS = '<span class="gd">// StockThink — plain, useful facts</span>\n'
     + 'verdict : <span class="st">the bishop is pinned and lost</span>\n'
     + 'move    : <span class="st">Bishop → d6  (blunder)</span>\n'
     + 'best    : <span class="st">push e5 — wins the bishop</span>';
 
   const CONCEPTS = [
-    { nm: 'fork', def: 'one piece attacks two', m: 18 },
-    { nm: 'skewer', def: 'attack through to a bigger piece', m: 38 },
-    { nm: 'hanging', def: 'a piece left undefended', m: 52 },
-    { nm: 'discovered', def: 'a move unveils another attacker', m: 13 },
-    { nm: 'pin', def: 'a piece can’t move — it shields a bigger one', m: 96, match: true },
-    { nm: 'back-rank', def: 'king trapped behind its pawns', m: 8 },
+    { nm: 'fork', def: 'one piece attacks two' },
+    { nm: 'skewer', def: 'a valuable piece moves, exposing another' },
+    { nm: 'hanging', def: 'a piece can be taken for free' },
+    { nm: 'discovered', def: 'a move unveils another attacker' },
+    { nm: 'pin', def: 'moving would expose a more valuable piece', match: true },
+    { nm: 'back-rank', def: 'king trapped behind its pawns' },
   ];
   const APP_POS = {
     g8: 'bk', d8: 'bq', d6: 'bb', b7: 'bp', c7: 'bp', f7: 'bp', g7: 'bp', h7: 'bp',
     d1: 'wr', g1: 'wk', c4: 'wb', e4: 'wp', a2: 'wp', b2: 'wp', f2: 'wp', g2: 'wp', h2: 'wp',
   };
-
-  function heat(m) {
-    const R = [224, 88, 79], Y = [230, 178, 60], G = [111, 194, 74];
-    const lerp = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-    const c = m < 50 ? lerp(R, Y, m / 50) : lerp(Y, G, (m - 50) / 50);
-    return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
-  }
 
   // The cinematic runs on a Reel — a seekable virtual clock — so the dev Scrubber can pause/seek
   // every frame. at(ms,fn) schedules on it exactly like setTimeout did (fires at now+ms, chains too).
@@ -125,7 +118,7 @@ import { pieceClass } from './demo-pieces.js';
 
     // ---- match table ----
     match = mk('div', 'n2r-match');
-    match.appendChild(mk('div', 'n2r-mhead', '<span>Pattern</span><span>Definition</span><span>Match</span><span>%</span>'));
+    match.appendChild(mk('div', 'n2r-mhead', '<span>Pattern</span><span>Definition</span><span>Present</span><span></span>'));
     const wrap = mk('div', 'n2r-mrows'); mscan = mk('div', 'n2r-mscan'); wrap.appendChild(mscan);
     mrows = CONCEPTS.map((c) => {
       const r = mk('div', 'n2r-mrow', '<span class="nm">' + c.nm + '</span><span class="def">' + c.def + '</span>'
@@ -136,7 +129,7 @@ import { pieceClass } from './demo-pieces.js';
 
     // ---- app (same components as the Step-03 review panel: eval bar · board · explanation + moves cards) ----
     app = mk('div', 'n2r-app',
-      '<div class="n2r-appbar"><span class="dots"><i></i><i></i><i></i></span><span class="u">stockthink.app · game review</span></div>'
+      '<div class="n2r-appbar"><span class="dots"><i></i><i></i><i></i></span><span class="u">StockThink · example review</span></div>'
       + '<div class="n2r-appbody"><div class="n2r-aeval"><i></i></div><div class="n2r-aboard"></div>'
       + '<div class="n2r-aside">'
       + '<div class="n2r-acard n2r-aexplain">'
@@ -144,12 +137,13 @@ import { pieceClass } from './demo-pieces.js';
       + '<div class="n2r-askel"><i></i><i></i><i></i></div>'
       + '<div class="n2r-ahead"><img class="n2r-aico" src="' + ICONS.blunder + '" alt="blunder"><span class="n2r-atitle">Blunder</span>'
       + '<span class="n2r-amove"><piece class="black bishop"></piece>Bd6</span></div>'
-      + '<div class="n2r-abody">Your bishop is <b>pinned</b> — it can’t move without losing the queen behind it, so it’s as good as lost.</div>'
+      + '<div class="n2r-abody"><b>e5</b> attacks your pinned bishop. Moving it loses the queen to Rxd8+.</div>'
       + '</div>'
       + '<div class="n2r-acard n2r-amoves"><div class="n2r-ach">Moves</div><div class="n2r-amllist">'
-      + '<div class="n2r-mlrow"><span class="n2r-mlnum">16</span><span class="n2r-mlw">Rd1</span><span class="n2r-mlb">Qd8</span></div>'
       + '<div class="n2r-mlrow"><span class="n2r-mlnum">17</span><span class="n2r-mlw">e4</span>'
       + '<span class="n2r-mlb blun"><piece class="black bishop"></piece>Bd6<img class="n2r-mlbadge" src="' + ICONS.blunder + '" alt=""></span></div>'
+      + '<div class="n2r-mlrow"><span class="n2r-mlnum">18</span><span class="n2r-mlw">e5</span><span class="n2r-mlb">h5</span></div>'
+      + '<div class="n2r-mlrow"><span class="n2r-mlnum">19</span><span class="n2r-mlw">exd6</span><span class="n2r-mlb">cxd6</span></div>'
       + '</div></div>'
       + '<div class="n2r-acard n2r-agraph"><div class="n2r-ach">Eval history</div>'
       + '<svg class="n2r-agsvg" viewBox="0 0 100 30" preserveAspectRatio="none">'
@@ -230,7 +224,7 @@ import { pieceClass } from './demo-pieces.js';
     setStep('1', 'Analyse');
     at(120, () => { if (hostStep) hostStep.classList.add('n2r-playing'); });     // the section header recedes
     at(320, () => titleCard.classList.add('in'));                               // a big on-stage title fades up over the closed-window desktop
-    at(2000, () => { titleCard.classList.remove('in'); cap('Open the analysis project in your editor.'); });
+    at(2000, () => { titleCard.classList.remove('in'); cap('Follow an example from the engine to the board.'); });
     at(2450, () => { cursor.classList.add('show'); cursorTo(vscodeIcon, 0.5, 0.42); });   // a cursor flies to the VS Code dock icon
     at(3350, () => { cursor.classList.add('clicking'); if (vscodeIcon) vscodeIcon.classList.add('bounce'); });
     at(3520, () => { cursor.classList.remove('clicking'); vscode.classList.remove('n2r-closed'); });   // …and the editor window opens
@@ -239,7 +233,7 @@ import { pieceClass } from './demo-pieces.js';
   }
 
   function act2() {
-    setStep('2', 'Reformat'); capSwap('Stockfish writes its analysis to a file — analysis.json.');
+    setStep('2', 'Reformat'); capSwap('Here’s the search result in a readable format.');
     at(300, () => jsonRow.classList.add('show', 'hot'));                              // the new file slides into the explorer
     at(1200, () => { cursor.classList.add('show'); cursorTo(jsonRow, 0.5, 0.5); });   // the cursor navigates to it
     at(2050, () => cursor.classList.add('clicking'));
@@ -255,7 +249,7 @@ import { pieceClass } from './demo-pieces.js';
 
   function act3() {
     desk.style.opacity = '0';
-    setStep('3', 'Match'); capSwap('It compares those facts against every pattern it knows.');
+    setStep('3', 'Match'); capSwap('Which tactic explains why e5 works?');
     at(500, () => match.classList.add('in'));
     mrows.forEach((r, i) => at(700 + i * ROW_STEP, () => r.classList.add('in')));
     at(700 + mrows.length * ROW_STEP + 350, () => scoreRows(act4));
@@ -267,12 +261,12 @@ import { pieceClass } from './demo-pieces.js';
       mscan.style.top = i * 40 + 'px';
       const r = mrows[i], fill = r.querySelector('.bar-fill'), pct = r.querySelector('.pct');
       r.classList.add('tested');
-      fill.style.width = c.m + '%'; fill.style.background = heat(c.m);
-      pct.textContent = c.m + '%'; pct.style.color = heat(c.m);
+      fill.style.width = c.match ? '100%' : '0'; fill.style.background = '#6fc24a';
+      pct.textContent = c.match ? 'Yes' : 'No'; pct.style.color = c.match ? '#6fc24a' : 'inherit';
       if (c.match) r.classList.add('match');
     }));
     const total = CONCEPTS.length * SCORE_STEP;
-    at(total + 150, () => { mscan.classList.remove('on'); capSwap('Only one is a strong match — a pin.'); });
+    at(total + 150, () => { mscan.classList.remove('on'); capSwap('The rook on d1 pins the bishop to the queen.'); });
     at(total + 1200, next);
   }
 

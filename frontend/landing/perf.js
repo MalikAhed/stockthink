@@ -1,79 +1,37 @@
-// ===== Performance manager — the root "runs smooth on almost any device" strategy =====
-// One QUALITY object every 3D module reads, chosen from cheap device signals at boot AND continuously
-// corrected by a measured-FPS watchdog. The page therefore self-tunes: it starts conservative on weak
-// hardware and, if real frames are still janky, progressively LOWERS render resolution and DISABLES 3D
-// scenes live until it's smooth — regardless of what the static guess got wrong.
-//
-// Biggest lever by far is devicePixelRatio: render cost is ~quadratic in DPR, so a DPR-3 phone forced to
-// 1.0 draws ~1/9 the pixels — that alone unblocks most weak GPUs. Then: no MSAA, fewer simultaneous WebGL
-// contexts (the hovering hero is dropped first on weak devices; the spinning gears are kept longest), and
-// an FPS cap.
-
-// ---- device signals ------------------------------------------------------------------------------
-// Two DISTINCT questions, kept separate on purpose (conflating them was the bug that blanked the hero
-// on every GPU-less box — Linux VMs, crostini, CI): (1) is there a WebGL context AT ALL, and (2) is it
-// a *software* renderer. No context → DOM-only fallback. Software context → renders, just slowly, so we
-// still show the 3D and let the FPS watchdog demote live if real frames are janky.
-function hasWebGL() {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-    if (!gl) return false;
-    const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-    return true;
-  } catch (e) { return false; }
-}
-function isSoftwareGL() {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-    if (!gl) return false;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const r = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
-    const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-    return /swiftshader|software|llvmpipe|microsoft basic|mesa offscreen/i.test(r);
-  } catch (e) { return false; }
-}
+// Use one short-lived context to check WebGL support and renderer type.
+// Software GL can still rotate the cropped knight, but the full-screen
+// endgame and multiple gears would compete with scrolling on the CPU.
 function detectTier() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData) return 'min';
+  let gl;
   try {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return 'min';
-    if (!hasWebGL()) return 'min';                 // truly no WebGL → DOM fallback only
-    // Software GL (SwiftShader / llvmpipe) CAN render, just slowly → treat as 'low' (full 3D at dpr 1.0).
-    // The watchdog drops it live only if real frames actually jank. Was 'min' here, which blanked the
-    // hero + coach on every GPU-passthrough-less box even though they render fine on a real GPU.
-    if (isSoftwareGL()) return 'low';
-    const n = navigator;
-    if (n.connection && n.connection.saveData) return 'low';
-    if (n.deviceMemory && n.deviceMemory <= 2) return 'low';
-    const cores = n.hardwareConcurrency || 4;
-    const mobile = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle/i.test(n.userAgent || '');
-    if (mobile) return 'low';
-    // A 4-core *desktop* with a real GPU runs the hovering hero fine — core count is a poor proxy for
-    // GPU power, so don't blank the hero on it. (Mobile/saveData/low-RAM already fell through to 'low'.)
-    if (cores <= 8) return 'mid';
-    return 'high';
-  } catch (e) { return 'low'; }   // anything unexpected → assume weak (but still render)
+    const canvas = document.createElement('canvas');
+    gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return 'min';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+    if (/swiftshader|software|llvmpipe|microsoft basic|mesa offscreen/i.test(renderer)) return 'software';
+    if (navigator.deviceMemory <= 2 || matchMedia('(pointer: coarse)').matches) return 'low';
+    return (navigator.hardwareConcurrency || 4) <= 8 ? 'mid' : 'high';
+  } catch {
+    return 'min';
+  } finally {
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  }
 }
 
-// ---- quality presets per tier --------------------------------------------------------------------
-// hero   = the hovering hero pieces (heaviest: two full-screen contexts).
-// gears  = the spinning decorative gears — KEPT longest (the user likes them).
-// cinema = the coach + finale story cinematics.
-// Only 'min' (no WebGL / reduced-motion) starts with 3D OFF. Every WebGL-capable tier renders the hero
-// at boot; if real frames jank, the watchdog demotes in the user's priority order (hero dropped FIRST,
-// gears last). So "drop the hero on weak devices" is now a measured, live decision — not a boot guess.
+// Limit the drawing buffer, preserving the CSS size and the camera framing.
 const PRESETS = {
-  // maxPixels caps the DRAWING BUFFER, not the CSS size. This protects ultrawide and high-DPR screens:
-  // a 2560×1080 canvas at DPR 1.5 would otherwise draw 6.2m pixels PER renderer, and the hero has two.
-  min:  { dpr: 1.0,  maxPixels: 1_000_000, antialias: false, fpsCap: 30, hero: false, gears: false, cinema: false },
-  low:  { dpr: 1.0,  maxPixels: 1_450_000, antialias: false, fpsCap: 30, hero: true,  gears: true,  cinema: true  },
-  mid:  { dpr: 1.25, maxPixels: 2_500_000, antialias: false, fpsCap: 36, hero: true,  gears: true,  cinema: true  },
-  high: { dpr: 1.5,  maxPixels: 3_700_000, antialias: true,  fpsCap: 45, hero: true,  gears: true,  cinema: true  },
+  min:      { dpr: 1,    maxPixels: 350_000,   antialias: false, fpsCap: 24, hero: false, gears: false, cinema: false },
+  software: { dpr: 1,    maxPixels: 350_000,   antialias: false, fpsCap: 24, hero: true,  gears: false, cinema: false },
+  low:      { dpr: 1,    maxPixels: 680_000,   antialias: false, fpsCap: 30, hero: true,  gears: true,  cinema: false },
+  mid:      { dpr: 1.25, maxPixels: 1_450_000, antialias: false, fpsCap: 36, hero: true,  gears: true,  cinema: true },
+  high:     { dpr: 1.5,  maxPixels: 2_500_000, antialias: true,  fpsCap: 45, hero: true,  gears: true,  cinema: true },
 };
 
 // `?perf=high|mid|low|min` forces a tier — for testing/debugging on a specific device.
 function tierOverride() {
-  try { const p = new URLSearchParams(location.search).get('perf'); if (p && PRESETS[p]) return p; } catch (e) {}
+  try { const p = new URLSearchParams(location.search).get('perf'); if (Object.hasOwn(PRESETS, p)) return p; } catch (e) {}
   return null;
 }
 const _tier = tierOverride() || detectTier();
@@ -170,16 +128,40 @@ function promote(reason) {
 // scenes vanish. Hidden-tab windows are discarded entirely (rAF is throttled to a crawl there).
 export function startWatchdog() {
   applyLiteClasses();                          // reflect the boot tier immediately
-  if (QUALITY.tier === 'min') return;          // nothing heavy to watch
+  if (QUALITY.tier === 'min') return;
   let winStart = performance.now(), last = winStart, frames = 0, dropped = 0;
   let badStreak = 0, goodStreak = 0, cooldownUntil = 0;
   let goodNeeded = 5, lastPromoteAt = -1e9;
   let winScroll = 0, lastY = scrollY;
-  document.addEventListener('visibilitychange', () => {
-    winStart = last = performance.now(); frames = 0; dropped = 0; winScroll = 0; badStreak = 0;
+  // No permanent polling loop at the top of the page. Sample during
+  // interaction and while a continuously rendered scene is on screen.
+  const continuous = new Set();
+  let frame = 0;
+  let until = 0;
+  function wake() {
+    until = performance.now() + 1800;
+    if (frame || document.hidden) return;
+    winStart = last = performance.now();
+    frames = dropped = winScroll = badStreak = 0;
+    lastY = scrollY;
+    frame = requestAnimationFrame(tick);
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) continuous.add(entry.target);
+      else continuous.delete(entry.target);
+    }
+    wake();
   });
+  if (QUALITY.gears) document.querySelectorAll('.gearSec, .sf-stage').forEach(el => observer.observe(el));
+  if (QUALITY.cinema) observer.observe(document.querySelector('section.ender'));
+  document.addEventListener('visibilitychange', wake);
+  addEventListener('pointermove', wake, { passive: true });
+  addEventListener('scroll', wake, { passive: true });
   function tick(now) {
-    requestAnimationFrame(tick);
+    frame = 0;
+    if (document.hidden || (!continuous.size && now > until && !_level)) return;
+    frame = requestAnimationFrame(tick);
     const dt = now - last; last = now;
     const y = scrollY; winScroll += Math.abs(y - lastY); lastY = y;
     frames++; if (dt > 34) dropped++;
@@ -206,7 +188,7 @@ export function startWatchdog() {
       }
     }
   }
-  requestAnimationFrame(tick);
+  wake();
 }
 
 // ---- fps gate (reads the LIVE cap, so demotion tightens every loop at once) -----------------------
