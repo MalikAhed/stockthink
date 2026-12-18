@@ -427,15 +427,15 @@ export async function createEnderScene(canvas) {
     { t: INTRO.camStart, radius: CAM.far.radius, height: CAM.far.height, az: CAM.far.az, tgt: CAM.far.tgt.slice(), ease: 'smoother' }, // establishing (wide, lamp in frame)
     { t: _introEnd - 0.1, ...READ_POSE, ease: 'smoother' },    // settle to the board read as the field lands — then setKingCam OWNS the camera through both king drops
     { t: 8.20,  ...READ_POSE, ease: 'smoother' },              // read pose restored for the blunder (setKingCam hands back here)
-    { t: 9.40,  radius: 4.05, height: 2.45, az: 0.13,  tgt: [0.14, -0.74, 0.46], ease: 'smoother' },       // 🔴 blunder: the camera DROPS and pushes in toward the centre as the knight grabs the bait
-    { t: 10.80, radius: 4.05, height: 2.45, az: 0.13,  tgt: [0.14, -0.74, 0.46], ease: 'smooth' },         // HOLD low on the blunder
-    { t: 13.20, radius: 3.30, height: 1.95, az: -0.20, tgt: [-0.16, -0.55, 1.28], ease: 'smoother' },      // ✨ SACRIFICE: a big dramatic LOW push that rides the queen up the whole d-file + orbits behind her
-    { t: 15.00, radius: 3.20, height: 1.85, az: -0.22, tgt: [-0.18, -0.54, 1.33], ease: 'smooth' },        // hold the offer — low + intimate, the queen beside the king
-    { t: 17.40, radius: 3.45, height: 2.05, az: -0.12, tgt: [-0.20, -0.55, 1.24], ease: 'smooth' },        // accept: stay low + tight on d8 as the king takes; a small reframe
-    { t: 19.00, radius: 4.95, height: 3.15, az: 0.36,  tgt: [0.04, -0.50, 0.74], ease: 'smoother' },       // 🟢 DOUBLE-CHECK: the BIG move — a sweeping orbit (az −0.12→+0.36) that lifts up + around so both attack lines bloom
-    { t: 21.00, radius: 4.95, height: 3.15, az: 0.36,  tgt: [0.04, -0.50, 0.74], ease: 'smooth' },         // HOLD the wedge of the double check
-    { t: 22.70, radius: 3.95, height: 2.55, az: 0.12,  tgt: [-0.12, -0.52, 0.96], ease: 'smoother' },      // ease IN toward the mate zone (follow the bishop to d8) — one continuous arc, no chase-the-king detour
-    { t: 24.80, radius: 3.10, height: 1.75, az: -0.15, tgt: [-0.30, -0.52, 1.16], ease: 'smoother' },      // 👑 MATE: a smooth LOW settle onto the kill — then setEndCam OWNS the camera for the death sequence
+    { t: 9.40,  radius: 4.05, height: 2.45, az: -0.13,  tgt: [-0.14, -0.74, 0.46], ease: 'smoother' },       // 🔴 blunder: the camera DROPS and pushes in toward the centre as the knight grabs the bait
+    { t: 10.80, radius: 4.05, height: 2.45, az: -0.13,  tgt: [-0.14, -0.74, 0.46], ease: 'smooth' },         // HOLD low on the blunder
+    { t: 13.20, radius: 3.30, height: 1.95, az: 0.20, tgt: [0.16, -0.55, 1.28], ease: 'smoother' },      // ✨ SACRIFICE: a big dramatic LOW push that rides the queen up the whole d-file + orbits behind her
+    { t: 15.00, radius: 3.20, height: 1.85, az: 0.22, tgt: [0.18, -0.54, 1.33], ease: 'smooth' },        // hold the offer — low + intimate, the queen beside the king
+    { t: 17.40, radius: 3.45, height: 2.05, az: 0.12, tgt: [0.20, -0.55, 1.24], ease: 'smooth' },        // accept: stay low + tight on d8 as the king takes; a small reframe
+    { t: 19.00, radius: 4.95, height: 3.15, az: -0.36,  tgt: [-0.04, -0.50, 0.74], ease: 'smoother' },       // 🟢 DOUBLE-CHECK: the BIG move — a sweeping orbit (az −0.12→+0.36) that lifts up + around so both attack lines bloom
+    { t: 21.00, radius: 4.95, height: 3.15, az: -0.36,  tgt: [-0.04, -0.50, 0.74], ease: 'smooth' },         // HOLD the wedge of the double check
+    { t: 22.70, radius: 3.95, height: 2.55, az: -0.12,  tgt: [0.12, -0.52, 0.96], ease: 'smoother' },      // ease IN toward the mate zone (follow the bishop to d8) — one continuous arc, no chase-the-king detour
+    { t: 24.80, radius: 3.10, height: 1.75, az: 0.15, tgt: [0.30, -0.52, 1.16], ease: 'smoother' },      // 👑 MATE: a smooth LOW settle onto the kill — then setEndCam OWNS the camera for the death sequence
   ];
 
   // resolve each move to concrete piece Groups + world endpoints by simulating the (fixed) sequence
@@ -1091,30 +1091,30 @@ export async function createEnderScene(canvas) {
   // → a short pause → a slow straight ZOOM-OUT (same orientation) as the sad defeat. Explicit eye+tgt poses. ----
   const _c7w = boardData.squareXYZ('c7');
   const _deadPos = _c7w.clone().addScaledVector(_resignDir, 0.42); _deadPos.y = _c7w.y;   // ≈ centre of the lying king
-  const _mateEye = new THREE.Vector3(-0.463, 1.75, -2.965);       // the mate pose eye — the orbit BEGINS here (no push-in)
+  const _mateEye = new THREE.Vector3(0.463, 1.75, -2.965);       // the mate pose eye — the orbit BEGINS here (no push-in)
   // close orbit: rotate around the king+bishop midpoint while pushing IN closer. No lens warp — a plain move.
   const _orbC = _c7w.clone().add(boardData.squareXYZ('d8')).multiplyScalar(0.5); _orbC.y += 0.28;
   const _ob0 = _mateEye.clone().sub(_orbC); const ORB_r0 = _ob0.length(); _ob0.normalize();
   const ORB_el = Math.asin(Math.max(-1, Math.min(1, _ob0.y))), ORB_az0 = Math.atan2(_ob0.x, -_ob0.z);
-  const ORB = { azOff: 1.4, r1mul: 0.55 };                        // rotate a LOT around the pair + get much closer (tense)
+  const ORB = { azOff: -1.4, r1mul: 0.55 };                        // rotate a LOT around the pair + get much closer (tense)
   const _orbCe = Math.cos(ORB_el), _orbSe = Math.sin(ORB_el);
   const _orbEyeAt = (az, rad) => [_orbC.x + Math.sin(az) * _orbCe * rad, _orbC.y + _orbSe * rad, _orbC.z - Math.cos(az) * _orbCe * rad];
   const _orbEye0 = _orbEyeAt(ORB_az0, ORB_r0), _orbEye1 = _orbEyeAt(ORB_az0 + ORB.azOff, ORB_r0 * ORB.r1mul);
   const _kb = [_c7w.x, _c7w.y + 0.30, _c7w.z];   // the king's mid-body — the death shot looks LEVEL at this
-  const _lungeEye = [_c7w.x - 0.08, _c7w.y + 0.34, _c7w.z - 1.7];   // LOW + LEVEL, front of the king — the FULL king stays in frame (never looking down)
-  const _mateTgt = [-0.30, -0.52, 1.16];   // the mate view's look point — the orbit eases OFF this so there's no fast shift to the king
+  const _lungeEye = [_c7w.x + 0.08, _c7w.y + 0.34, _c7w.z - 1.7];   // LOW + LEVEL, front of the king — the FULL king stays in frame (never looking down)
+  const _mateTgt = CAM_KEYS.at(-1).tgt;   // the mate view's look point — the orbit eases OFF this so there's no fast shift to the king
   // the top-down of the fallen king: look at the king's centre (nudged toward the crown so its FULL body shows,
   // crown not clipped). The defeat zoom-out just recedes ALONG this axis (no rotation).
   const _tdLook = _deadPos.clone().addScaledVector(_resignDir, 0.12); const _tdLookA = [_tdLook.x, _tdLook.y, _tdLook.z];
-  const _tdV = [0.08, 2.5, 0.08], _td = (s) => [_tdLook.x + _tdV[0] * s, _tdLook.y + _tdV[1] * s, _tdLook.z + _tdV[2] * s];
-  const _fallHold = { eye: [_deadPos.x - 0.22, _deadPos.y + 0.42, _deadPos.z - 1.45], tgt: [_deadPos.x, _deadPos.y + 0.06, _deadPos.z] };   // lower + more level, so the falling king reads fully
+  const _tdV = [-0.08, 2.5, 0.08], _td = (s) => [_tdLook.x + _tdV[0] * s, _tdLook.y + _tdV[1] * s, _tdLook.z + _tdV[2] * s];
+  const _fallHold = { eye: [_deadPos.x + 0.22, _deadPos.y + 0.42, _deadPos.z - 1.45], tgt: [_deadPos.x, _deadPos.y + 0.06, _deadPos.z] };   // lower + more level, so the falling king reads fully
   // the detonation shot: a LOW, PIECE-LEVEL POV (cut to it behind the black — no visible camera move). Sits
   // just above the board and close, so the featured pieces read big in the FOREGROUND (like the hero pieces),
   // with the fireball rising behind them.
   const _boardMid = boardData.squareXYZ('d4').lerp(boardData.squareXYZ('e5'), 0.5);   // centre of the set
   const _pcEye = [4.8, 0.68, 3.98], _pcTgt = [2.25, 0.71, 1.97];   // the hero shot the user dialled in the studio — pieces surge toward THIS side
   const END_CAM = [
-    { t: MATE_AT,    eye: [-0.463, 1.75, -2.965], tgt: _mateTgt, ease: 'smoother' },   // == the mate pose (seamless hand-off from setCam)
+    { t: MATE_AT,    eye: _mateEye.toArray(), tgt: _mateTgt, ease: 'smoother' },   // == the mate pose (seamless hand-off from setCam)
     { t: BUILD_AT,   eye: _orbEye0, tgt: _mateTgt, ease: 'smoother' },                 // hold the mate LOOK (the orbit eases off it below — no fast shift to the king)
     { t: SHOOT_AT,   eye: _orbEye1, tgt: [_orbC.x, _orbC.y, _orbC.z], ease: 'smooth' },// = the orbit end
     { t: HIT_AT,     eye: _lungeEye, tgt: [_kb[0], _kb[1], _kb[2]], ease: 'smooth' },  // LUNGE close (push-in from the orbit's end) as the bolt strikes (tgt live-tracked below)
@@ -1405,7 +1405,31 @@ export async function createEnderScene(canvas) {
 
   let directorMode = false;   // dev camera-director tool: when on, frame() leaves the camera to the user's OrbitControls
   function setDirector(b) { directorMode = !!b; }
-  let _shadowFrame = 0;       // shadow-map re-bake is HALF-RATE: a full scene pass from the light's POV every frame is wasted on these soft, slow shadows — updating at half the framerate is imperceptible (≤1 frame lag) and halves that cost
+  // Only the spot casts shadows. Its view stays put while the main
+  // camera orbits, so keep its depth map during holds and close-ups.
+  const casters = [boardData.root, ...boardData.pieces.values()].map(node => ({
+    node, visible: false, position: new THREE.Vector3(), rotation: new THREE.Quaternion(),
+  }));
+  let shadowTime = -Infinity;
+  let frameTime = 0;
+  function updateShadows() {
+    const elapsed = frameTime - shadowTime;
+    if (elapsed > 0 && elapsed < 1 / 24) return;
+    let dirty = false;
+    for (const caster of casters) {
+      const { node, position, rotation } = caster;
+      if (caster.visible === node.visible &&
+          (!node.visible || (position.equals(node.position) && rotation.equals(node.quaternion)))) continue;
+      caster.visible = node.visible;
+      position.copy(node.position);
+      rotation.copy(node.quaternion);
+      dirty = true;
+    }
+    if (dirty) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowTime = frameTime;
+    }
+  }
   // ===== THE ASSEMBLY ENTRY (the coach → finale transition; scroll-SCRUBBED so it reverses) =======
   // The canvas is alpha:true — during assembly the scene has NO background, so the set floats on the
   // PAGE itself (white in light theme): the table rises from below, the lamp (with its cord) drops from
@@ -1493,7 +1517,7 @@ export async function createEnderScene(canvas) {
     setBrilliant(t);                      // the Qd8+ flourishes (charge glow · ignite · gold burst + tremble · foreshadow)
     setMushroom(t);                       // the king's detonation → a rising yellow MUSHROOM CLOUD + ground shockwave → whiteout
     setScatter(t);                        // …and the blast blows every remaining piece off the board (runs LAST — owns the piece transforms)
-    if (t <= MOVES_END + 0.2 && (++_shadowFrame & 1)) renderer.shadowMap.needsUpdate = true;   // shadows track the rain + the moves (half-rate), then freeze
+    frameTime = t;
   }
 
   // ---- named beats, for keyboard step-through (each plays start→end as one burst, then holds at its end) ----
@@ -1588,6 +1612,7 @@ export async function createEnderScene(canvas) {
 
   // ---- public api ----
   function render() {
+    updateShadows();
     camera.lookAt(lookTarget); camera.updateMatrixWorld();
     if (_heatStrength > 0.01) {                       // composite the heat-haze pass over the blast
       _sizeHeatRT();                                  // watchdog DPR changes bypass window resize

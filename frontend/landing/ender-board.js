@@ -14,24 +14,26 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 const FEN_TO_TYPE = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 const FILES = 'abcdefgh';
 
-const _tl = new THREE.TextureLoader();
-function makeTex(uri, srgb) {
-  if (!uri) return null;
-  const t = _tl.load(uri); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
+// Only the emissive material changes per piece. All pieces of the same
+// type can use one copy of each immutable map, including both MR channels.
+function loadMaps(asset, loader) {
+  const load = uri => {
+    const map = loader.load(uri);
+    map.flipY = false;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = 8;
+    return map;
+  };
+  const base = load(asset.base);
+  base.colorSpace = THREE.SRGBColorSpace;
+  return { base, mr: load(asset.mr), nrm: asset.nrm ? load(asset.nrm) : null };
 }
-// per-piece materials (each piece owns one, so we can pulse its emissive later)
-function blackMat(P) {
+function pieceMaterial({ base, nrm, mr }, army) {
+  const dark = army === 'black';
   return new THREE.MeshStandardMaterial({
-    map: makeTex(P.base, true), normalMap: makeTex(P.nrm, false),
-    roughnessMap: makeTex(P.mr, false), metalnessMap: makeTex(P.mr, false),
-    color: new THREE.Color(0.2, 0.2, 0.2), roughness: 1, metalness: 1, envMapIntensity: 1.0,
-  });
-}
-function whiteMat(P) {
-  return new THREE.MeshStandardMaterial({
-    normalMap: makeTex(P.nrm, false), roughnessMap: makeTex(P.mr, false),
-    color: new THREE.Color(0.82, 0.77, 0.66), roughness: 0.3, metalness: 0.05, envMapIntensity: 0.9,
+    map: dark ? base : null, normalMap: nrm, roughnessMap: mr, metalnessMap: dark ? mr : null,
+    color: dark ? new THREE.Color(0.2, 0.2, 0.2) : new THREE.Color(0.82, 0.77, 0.66),
+    roughness: dark ? 1 : 0.3, metalness: dark ? 1 : 0.05, envMapIntensity: dark ? 1 : 0.9,
   });
 }
 
@@ -57,13 +59,17 @@ export async function buildEnderBoard(fen, tableTopY = -0.80) {
   loader.setMeshoptDecoder(MeshoptDecoder);
   await MeshoptDecoder.ready;
   const BOARD = window.BOARD3D, A = window.PIECES;       // real URL files (loaded + cached on demand)
-  const load = (url) => loader.loadAsync(url);
+  const textures = new THREE.TextureLoader();
+  const slots = parseFen(fen);
+  const types = [...new Set(slots.map(p => p.type))];
+  const maps = new Map(types.map(type => [type, loadMaps(A[type], textures)]));
+  const boardMaps = loadMaps(BOARD, textures);
+  const [bg, ...models] = await Promise.all([BOARD, ...types.map(type => A[type])].map(asset => loader.loadAsync(asset.glb)));
   const root = new THREE.Group();
 
   // ---- board (identical orientation/fit logic to the source scene) ----
-  const bg = await load(BOARD.glb);
   const boardMat = new THREE.MeshStandardMaterial({
-    map: makeTex(BOARD.base, true), roughnessMap: makeTex(BOARD.mr, false),
+    map: boardMaps.base, roughnessMap: boardMaps.mr,
     roughness: 0, metalness: 0.0, envMapIntensity: 0,
   });
   const bm = bg.scene; bm.traverse((o) => { if (o.isMesh) { o.material = boardMat; o.receiveShadow = true; o.castShadow = true; } });
@@ -85,58 +91,40 @@ export async function buildEnderBoard(fen, tableTopY = -0.80) {
   const topY = finalBox.max.y;
   const cx = (finalBox.min.x + finalBox.max.x) / 2, cz = (finalBox.min.z + finalBox.max.z) / 2;
 
-  // ---- fit the 8×8 grid to the ACTUAL playing surface (not a guessed 80% of the bounding box) ----
-  // The board GLB is one AI-generated mesh: a raised rim/frame around a flat top where the squares are
-  // PAINTED. Raycasting straight DOWN onto it recovers the real grid from two facts:
-  //   1) HEIGHT — the rim reads higher than the flat squares, so the piece-seat Y is the surface the ray
-  //      hits. (Seating at the bbox top, topY, put pieces on the rim "lid" → the hover the eye caught.)
-  //   2) EXTENT — scanning across the board, the contiguous span that reads at the flat surface height IS
-  //      the playing area; size the grid to that span and centre it there, instead of guessing 0.80.
+  // The squares are painted on the flat top. Their boundaries in a 960px
+  // orthographic view of chess-board.glb span x=58..902 and y=64..896.
+  // The label strip is also flat, so probing for height changes includes
+  // the strip. From White's seat (-Z), a1 is on the left (+X).
+  const stepX = -finalSize.x * (844 / 960) / 8;
+  const stepZ = finalSize.z * (832 / 960) / 8;
   board.updateMatrixWorld(true);
-  const _ray = new THREE.Raycaster(); const _DOWN = new THREE.Vector3(0, -1, 0); const _surf = new Map();
-  const rayY = (x, z) => { _ray.set(new THREE.Vector3(x, topY + 2, z), _DOWN); const h = _ray.intersectObject(board, true)[0]; return h ? h.point.y : null; };
-  const surfMid = rayY(cx, cz) ?? topY;                          // the squares' surface height (under the centre)
-  const onSurf = (x, z) => { const y = rayY(x, z); return y != null && Math.abs(y - surfMid) < 0.03; };
-  const span = (horiz) => {
-    let lo = null, hi = null;
-    for (let t = -2.6; t <= 2.6; t += 0.02) { if (horiz ? onSurf(cx + t, cz) : onSurf(cx, cz + t)) { if (lo == null) lo = t; hi = t; } }
-    return lo == null ? [-finalSize.x * 0.4, finalSize.x * 0.4] : [lo, hi];
-  };
-  const [xLo, xHi] = span(true), [zLo, zHi] = span(false);
-  const INSET = 0.06;                                            // trim a touch so edge pieces don't ride the label border
-  const playX = (xHi - xLo) - INSET, playZ = (zHi - zLo) - INSET;
-  const fitCx = cx + (xLo + xHi) / 2, fitCz = cz + (zLo + zHi) / 2;
-  const stepX = playX / 8, stepZ = playZ / 8;
-  const surfaceY = (x, z) => { const k = `${x.toFixed(3)},${z.toFixed(3)}`; if (_surf.has(k)) return _surf.get(k); const y = rayY(x, z); const v = y == null ? surfMid : y; _surf.set(k, v); return v; };
-  const GRID = { x0: fitCx - playX / 2 + stepX / 2, z0: fitCz - playZ / 2 + stepZ / 2, stepX, stepZ, y: topY, surfaceY };
-  if (import.meta.env && import.meta.env.DEV) console.log('[ender-board] fit playX=', +playX.toFixed(3), 'playZ=', +playZ.toFixed(3), 'centre=', +fitCx.toFixed(3), +fitCz.toFixed(3), 'surfY=', +surfMid.toFixed(3), 'hoverRemoved=', +(topY - surfMid).toFixed(3));
+  const ray = new THREE.Raycaster(new THREE.Vector3(cx, topY + 1, cz), new THREE.Vector3(0, -1, 0));
+  const y = ray.intersectObject(board, true)[0]?.point.y ?? topY;
+  const GRID = { x0: cx - 3.5 * stepX, z0: cz - 3.5 * stepZ, stepX, stepZ, y };
+  const squareXYZ = sq => new THREE.Vector3(
+    GRID.x0 + FILES.indexOf(sq[0]) * stepX, y - 0.002, GRID.z0 + (Number(sq[1]) - 1) * stepZ,
+  );
 
-  // square -> world position (centre of the piece base, seated on the real surface — never the rim)
-  const squareXYZ = (sq) => {
-    const col = FILES.indexOf(sq[0]); const rank = +sq[1];
-    const x = GRID.x0 + col * GRID.stepX, z = GRID.z0 + (rank - 1) * GRID.stepZ;
-    return new THREE.Vector3(x, surfaceY(x, z) - 0.002, z);
-  };
-
-  // ---- piece geometries (one URL load per type present in the FEN, then clone per instance) ----
-  const types = [...new Set(parseFen(fen).map((p) => p.type))];
   const GEO = {};
-  for (const type of types) {
-    const g = await load(A[type].glb);
-    const m = g.scene; const bx = new THREE.Box3().setFromObject(m); const c = bx.getCenter(new THREE.Vector3());
-    m.position.x -= c.x; m.position.z -= c.z; m.position.y -= bx.min.y; GEO[type] = m;
-  }
+  models.forEach(({ scene }, i) => {
+    const box = new THREE.Box3().setFromObject(scene);
+    const center = box.getCenter(new THREE.Vector3());
+    // The knight's muzzle projects beyond its base. Center its footprint.
+    if (types[i] === 'knight') center.z = 0.012;
+    scene.position.set(-center.x, -box.min.y, -center.z);
+    GEO[types[i]] = scene;
+  });
 
   const KING_H = 0.85;
   const pieces = new Map();
-  for (const slot of parseFen(fen)) {
+  for (const slot of slots) {
     const P = A[slot.type];
     const inst = GEO[slot.type].clone(true);
-    const mat = slot.army === 'white' ? whiteMat(P) : blackMat(P);
+    const mat = pieceMaterial(maps.get(slot.type), slot.army);
     inst.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = true; o.receiveShadow = true; } });
     const wrap = new THREE.Group(); wrap.add(inst);
     wrap.scale.setScalar(KING_H * P.ratio);
-    if (slot.type === 'knight') wrap.rotation.y = slot.army === 'white' ? -Math.PI / 2 : Math.PI / 2;
+    if (slot.type === 'knight') wrap.rotation.y = slot.army === 'white' ? Math.PI : 0;
     wrap.position.copy(squareXYZ(slot.square));
     wrap.userData = { type: slot.type, army: slot.army, square: slot.square, material: mat };
     root.add(wrap);
