@@ -7,8 +7,10 @@
   // ---- HERO OUTRO: drive window.heroProgress from scroll through the hero section ----
   // heroProgress = 1 at top (full hero), -> 0 as you scroll one viewport down (pieces fade+slide out)
   const heroSec=document.getElementById('heroSec');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function updateHero(){
-    if(!heroSec) return;
+    document.body.classList.toggle('scrolled', scrollY > 40);
+    if(!heroSec || reduced.matches) return;
     const h=window.innerHeight;
     const scrolled=window.scrollY;            // how far down the page
     // map 0..(0.85*viewport) of scroll -> heroProgress 1..0

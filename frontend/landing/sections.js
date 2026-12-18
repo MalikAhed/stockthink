@@ -1,4 +1,5 @@
 import { Reel, Scrubber } from './scrub.js';
+import { pieceClass } from './demo-pieces.js';
 
 // ===== SECTION 1 controller (independent of three.js module) =====
 
@@ -8,7 +9,9 @@ import { Reel, Scrubber } from './scrub.js';
 
 // ===== simple section controller (normal scroll, fire demos when sections enter view) =====
 (function(){
+  document.body.classList.add('demos-ready');
   const sections=[...document.querySelectorAll('.s1sec')];
+  const badges=import.meta.env.BASE_URL + 'badges/';
   const rail=document.getElementById('s1rail');
   const railDots=rail?[...rail.querySelectorAll('.dot')]:[];
   const fired={};
@@ -214,7 +217,6 @@ import { Reel, Scrubber } from './scrub.js';
   /* =================== STEP 3: live blunder review ===================
      queen walks d6 -> d4, a pawn takes it, the Blunder badge stamps in,
      the eval swings to White, and the explanation types itself out. */
-  const NEO='https://images.chesscomfiles.com/chess-themes/pieces/neo/150';
   // position just before the blunder: the queen sits on d6 (everything else is the teaching position)
   // balanced middlegame (material dead-even) — Black's queen will grab the e5 bishop,
   // which is guarded only by the f4-pawn. Black to "move" the blunder Qxe5.
@@ -240,7 +242,7 @@ import { Reel, Scrubber } from './scrub.js';
     }
     for(const sq in REV_POS){ const code=REV_POS[sq]; const xy=sqXY(sq);
       const idAttr = code==='bq' ? ' id="revQueen"' : (sq==='e5' ? ' id="revBishop"' : '');
-      h+='<div class="rp"'+idAttr+' data-sq="'+sq+'" style="left:'+xy.x+'%;top:'+xy.y+"%;background-image:url('"+NEO+'/'+code+".png')\"></div>";
+      h+='<piece class="rp '+pieceClass(code)+'"'+idAttr+' data-sq="'+sq+'" style="left:'+xy.x+'%;top:'+xy.y+'%"></piece>';
     }
     // the on-square blunder badge that pops onto d4 (reuses the card's badge image — no duplicated data URI)
     const bsq=sqXY('e5'); const ico=$('revCardIco'); const src=ico?ico.src:'';
@@ -258,9 +260,9 @@ import { Reel, Scrubber } from './scrub.js';
     const clean=isBlunder?mv.slice(0,-2):mv;
     const pc=ML_PC[clean[0]];
     let h='';
-    if(pc) h+='<img class="ml-pico" src="'+NEO+'/'+col+pc+'.png" alt="">'+clean.slice(1);
+    if(pc) h+='<piece class="ml-pico '+pieceClass(col+pc)+'"></piece>'+clean.slice(1);
     else h+=clean;
-    if(isBlunder) h+='<img class="ml-badge" src="./icons/blunder.svg" alt="??">';
+    if(isBlunder) h+='<img class="ml-badge" src="'+badges+'blunder.svg" alt="??">';
     return h;
   }
   function buildMovelog(){
@@ -301,8 +303,8 @@ import { Reel, Scrubber } from './scrub.js';
     $('revCaret')?.classList.remove('on');
     resetGraph();
   }
-  const NEO_MV=(mv,code)=>{ const piece=/^[KQRBN]/.test(mv);
-    return '<span class="rev-mv">'+(piece?'<img class="rev-mv-ico" src="'+NEO+'/'+code+'.png" alt="">':'')+(piece?mv.slice(1):mv)+'</span>'; };
+  const inlineMove=(mv,code)=>{ const piece=/^[KQRBN]/.test(mv);
+    return '<span class="rev-mv">'+(piece?'<piece class="rev-mv-ico '+pieceClass(code)+'"></piece>':'')+(piece?mv.slice(1):mv)+'</span>'; };
   const REV_ESC=(s)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const REV_TOKENS=[ {mv:'Qxe5',code:'bq'}, '?? snaps off the bishop \u2014 but it\u2019s guarded by the f4-pawn. ',
     {mv:'fxe5',code:'wp'}, ' wins the queen back: a whole queen for a bishop.' ];
@@ -326,7 +328,7 @@ import { Reel, Scrubber } from './scrub.js';
         const row=document.createElement('div');
         row.className='ml-row'; row.id='mlrBlunder';
         row.innerHTML='<span class="ml-num">7</span><span class="ml-w"></span>'
-          +'<span class="ml-b ml-blunder"><img class="ml-pico" src="'+NEO+'/bq.png" alt="">xe5<img class="ml-badge" src="./icons/blunder.svg" alt="??"></span>';
+          +'<span class="ml-b ml-blunder"><piece class="ml-pico black queen"></piece>xe5<img class="ml-badge" src="'+badges+'blunder.svg" alt="??"></span>';
         ml.appendChild(row);
         setTimeout(()=>{ row.classList.add('ml-active'); ml.scrollTop=ml.scrollHeight; },30);
       }
@@ -351,7 +353,7 @@ import { Reel, Scrubber } from './scrub.js';
       const keepEnd=()=>{ if(body) body.scrollTop=body.scrollHeight; };
       let ti=0, ci=0;
       const build=(upto,partial)=>{ let s='';
-        for(let i=0;i<upto;i++){ const t=REV_TOKENS[i]; s+=(typeof t==='string')?REV_ESC(t):NEO_MV(t.mv,t.code); }
+        for(let i=0;i<upto;i++){ const t=REV_TOKENS[i]; s+=(typeof t==='string')?REV_ESC(t):inlineMove(t.mv,t.code); }
         if(partial!=null) s+=REV_ESC(partial); return s; };
       const stepFn=()=>{
         if(ti>=REV_TOKENS.length){ const id=setTimeout(()=>$('revCaret')?.classList.remove('on'),450); t3.push(id); return; }
@@ -395,12 +397,12 @@ import { Reel, Scrubber } from './scrub.js';
     }
     for(const sq in POS4){ const code=POS4[sq]; const xy=sqXY(sq);
       const idAttr = sq==='d5' ? ' id="s4Knight"' : (sq==='d1' ? ' id="s4Queen"' : (sq==='c8' ? ' id="s4BlackQ"' : (sq==='g8' ? ' id="s4King"' : (sq==='d8' ? ' id="s4BlackR"' : ''))));
-      h+='<div class="rp"'+idAttr+' data-sq="'+sq+'" style="left:'+xy.x+'%;top:'+xy.y+"%;background-image:url('"+NEO+'/'+code+".png')\"></div>";
+      h+='<piece class="rp '+pieceClass(code)+'"'+idAttr+' data-sq="'+sq+'" style="left:'+xy.x+'%;top:'+xy.y+'%"></piece>';
     }
     // best-move badge (pops on the knight's square) + good badge (pops on f3) + the check tag near the king
     const e7=sqXY('e7'), f3=sqXY('f3');
-    h+='<div class="rev-sqbadge" id="s4Badge" style="left:'+e7.x+'%;top:'+e7.y+'%"><img src="./icons/best.svg" alt=""></div>';
-    h+='<div class="rev-sqbadge" id="s4GoodBadge" style="left:'+f3.x+'%;top:'+f3.y+'%"><img src="./icons/miss.svg" alt=""></div>';
+    h+='<div class="rev-sqbadge" id="s4Badge" style="left:'+e7.x+'%;top:'+e7.y+'%"><img src="'+badges+'best.svg" alt=""></div>';
+    h+='<div class="rev-sqbadge" id="s4GoodBadge" style="left:'+f3.x+'%;top:'+f3.y+'%"><img src="'+badges+'miss.svg" alt=""></div>';
     h+='<div class="s4-checktag" id="s4Check" style="left:76.5%;top:1.5%">+</div>';
     b.innerHTML=h;
   }
@@ -408,9 +410,9 @@ import { Reel, Scrubber } from './scrub.js';
   // move the best-move badge onto a square (left/top are instant — no slide while hidden)
   function s4badgeAt(sq){ const el=$('s4Badge'); if(!el) return; const xy=sqXY(sq); el.style.left=xy.x+'%'; el.style.top=xy.y+'%'; }
   function s4head(icoFile,title,code,moveText){
-    const ico=$('s4CardIco'); if(ico) ico.src='./icons/'+icoFile;
+    const ico=$('s4CardIco'); if(ico) ico.src=badges+icoFile;
     const t=$('s4CardTitle'); if(t) t.textContent=title;
-    const mv=$('s4CardMove'); if(mv) mv.innerHTML='<img class="rev-mv-ico" src="'+NEO+'/'+code+'.png" alt="">'+moveText;
+    const mv=$('s4CardMove'); if(mv) mv.innerHTML='<piece class="rev-mv-ico '+pieceClass(code)+'"></piece>'+moveText;
   }
   function s4eval(h,top,bot,lead){
     const e=$('s4Eval'); if(e) e.style.height=h;
@@ -433,7 +435,7 @@ import { Reel, Scrubber } from './scrub.js';
         revReel.at(20, stepFn);
       } else {                                                                    // a move-tag pill — appended ONCE, fades in
         const piece=/^[KQRBN]/.test(t.mv); const sp=document.createElement('span'); sp.className='rev-mv rev-mv-in';
-        sp.innerHTML=(piece?'<img class="rev-mv-ico" src="'+NEO+'/'+t.code+'.png" alt="">':'')+(piece?t.mv.slice(1):t.mv);
+        sp.innerHTML=(piece?'<piece class="rev-mv-ico '+pieceClass(t.code)+'"></piece>':'')+(piece?t.mv.slice(1):t.mv);
         el.appendChild(sp); keepEnd(); ti++; ci=0;
         revReel.at(120, stepFn);
       }
@@ -461,7 +463,7 @@ import { Reel, Scrubber } from './scrub.js';
   const BEST_CAP_TOKENS=[ 'Now ', {mv:'Nxc8',code:'wn'}, ' grabs the queen — a whole queen for a knight.' ];
   // ---- move log (chess-analysis-tab style) ----
   const S4_PC={K:'k',Q:'q',R:'r',B:'b',N:'n'};
-  function mlPiece(mv,color){ const m=S4_PC[mv[0]]; return m?('<img class="ml-pico" src="'+NEO+'/'+color+m+'.png" alt="">'+mv.slice(1)):mv; }
+  function mlPiece(mv,color){ const m=S4_PC[mv[0]]; return m?('<piece class="ml-pico '+pieceClass(color+m)+'"></piece>'+mv.slice(1)):mv; }
   function s4mlReset(){ const el=$('s4Movelog'); if(!el) return;
     el.innerHTML=
       '<div class="ml-row ml-ctx"><span class="ml-num">16</span><span class="ml-w">'+mlPiece('Nd5','w')+'</span><span class="ml-b">c5</span></div>'+
@@ -505,9 +507,9 @@ import { Reel, Scrubber } from './scrub.js';
       s4badgeAt('c8'); $('s4Badge')?.classList.add('show'); s4hi('s4Green','c8',true);
       s4eval('73%','-3.2','+3.2','bot'); s4head('best.svg','Best move','wn','xc8'); s4spikeGraph();
       $('s4Idle')?.classList.add('hide'); $('s4CardHead')?.classList.add('show');
-      const tx=$('s4Text'); if(tx) tx.innerHTML=NEO_MV('Nxc8','wn')+REV_ESC(' wins the queen for a knight — and ')+NEO_MV('Rxc8','br')+REV_ESC(' can only recapture.');
-      s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-best">'+mlPiece('Ne7+','w')+'<img class="ml-badge" src="./icons/best.svg"></span><span class="ml-b">'+mlPiece('Kh8','b')+'</span>');
-      s4mlAdd('<span class="ml-num">19</span><span class="ml-w ml-best">'+mlPiece('Nxc8','w')+'</span><span class="ml-b ml-best">'+mlPiece('Rxc8','b')+'<img class="ml-badge" src="./icons/best.svg"></span>');
+      const tx=$('s4Text'); if(tx) tx.innerHTML=inlineMove('Nxc8','wn')+REV_ESC(' wins the queen for a knight — and ')+inlineMove('Rxc8','br')+REV_ESC(' can only recapture.');
+      s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-best">'+mlPiece('Ne7+','w')+'<img class="ml-badge" src="'+badges+'best.svg"></span><span class="ml-b">'+mlPiece('Kh8','b')+'</span>');
+      s4mlAdd('<span class="ml-num">19</span><span class="ml-w ml-best">'+mlPiece('Nxc8','w')+'</span><span class="ml-b ml-best">'+mlPiece('Rxc8','b')+'<img class="ml-badge" src="'+badges+'best.svg"></span>');
   }
   // The review cinematic body — registered on revReel (build); resetBest is its reset hook.
   function playBestBuild(){
@@ -516,7 +518,7 @@ import { Reel, Scrubber } from './scrub.js';
       s4eval('50%','0.0','0.0',null);
       $('s4GoodBadge')?.classList.add('show');               // "good" badge pops top-right of f3
       $('s4CardHead')?.classList.add('show');
-      s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-good">'+mlPiece('Qf3','w')+'<img class="ml-badge" src="./icons/miss.svg"></span><span class="ml-b"></span>','s4mlGood');
+      s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-good">'+mlPiece('Qf3','w')+'<img class="ml-badge" src="'+badges+'miss.svg"></span><span class="ml-b"></span>','s4mlGood');
       $('s4Idle')?.classList.add('hide'); $('s4Analysing')?.classList.remove('hide'); }, 'Qf3 · Good');
     at4(1800,()=>{ $('s4Analysing')?.classList.add('hide'); $('s4Caret')?.classList.add('on');
       s4type($('s4Text'),GOOD_TOKENS,()=>{ at4(700,()=>{ $('s4Caret')?.classList.remove('on'); $('s4ShowBtn')?.classList.add('show'); }); }); }, 'type · good');
@@ -547,7 +549,7 @@ import { Reel, Scrubber } from './scrub.js';
       s4badgeAt('e7'); $('s4Badge')?.classList.add('show');   // best svg appears as the knight lands
       $('s4Check')?.classList.add('on'); s4hi('s4ForkK','g8',true); s4hi('s4ForkQ','c8',true);
       s4eval('70%','-3.0','+3.0','bot'); s4spikeGraph();       // the fork already wins the queen → bar swings now
-      s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-best">'+mlPiece('Ne7+','w')+'<img class="ml-badge" src="./icons/best.svg"></span><span class="ml-b" id="s4mlBlack"></span>','s4mlBestRow'); }, 'Ne7+ · fork');
+      s4mlAdd('<span class="ml-num">18</span><span class="ml-w ml-best">'+mlPiece('Ne7+','w')+'<img class="ml-badge" src="'+badges+'best.svg"></span><span class="ml-b" id="s4mlBlack"></span>','s4mlBestRow'); }, 'Ne7+ · fork');
     at4(9550,()=>{ $('s4Analysing')?.classList.add('hide'); $('s4Caret')?.classList.add('on');
       s4type($('s4Text'),BEST_CHECK_TOKENS,()=>{
         // ===== whole continuation chained off "typing done" so ordering is guaranteed =====
@@ -570,7 +572,7 @@ import { Reel, Scrubber } from './scrub.js';
         at4(4400,()=>{ s4hi('s4HiFrom','d8',true); s4hi('s4HiTo','c8',true);
           const kn=$('s4Knight'); if(kn) kn.style.opacity='0';   // knight is captured
           placeAt($('s4BlackR'),'c8'); $('s4Badge')?.classList.remove('show');
-          const mb=$('s4mlBlack2'); if(mb){ mb.innerHTML=mlPiece('Rxc8','b')+'<img class="ml-badge" src="./icons/best.svg">'; mb.classList.add('ml-best'); } }, 'Rxc8 reply');
+          const mb=$('s4mlBlack2'); if(mb){ mb.innerHTML=mlPiece('Rxc8','b')+'<img class="ml-badge" src="'+badges+'best.svg">'; mb.classList.add('ml-best'); } }, 'Rxc8 reply');
         at4(4800,()=>{ s4badgeAt('c8'); $('s4Badge')?.classList.add('show'); s4hi('s4HiFrom',null,false); s4hi('s4HiTo',null,false); });
         // e) "Back to game analysis" → cursor clicks → return to the original game
         at4(5800,()=>{ $('s4NextBtn')?.classList.add('show'); }, '→ Back to game');
@@ -591,7 +593,7 @@ import { Reel, Scrubber } from './scrub.js';
     h+='<div class="rev-hi" id="'+id+'HiA"></div><div class="rev-hi" id="'+id+'HiB"></div><div class="s4-greenhi" id="'+id+'Green"></div>';
     for(const sq in pos){ const code=pos[sq]; const xy=sqXY(sq);
       const idAttr = (opt.markId && sq===opt.markSq) ? ' id="'+opt.markId+'"' : '';
-      h+='<div class="rp"'+idAttr+' data-sq="'+sq+'" style="left:'+xy.x+'%;top:'+xy.y+"%;background-image:url('"+NEO+'/'+code+".png')\"></div>"; }
+      h+='<piece class="rp '+pieceClass(code)+'"'+idAttr+' data-sq="'+sq+'" style="left:'+xy.x+'%;top:'+xy.y+'%"></piece>'; }
     b.innerHTML=h;
   }
 
@@ -826,13 +828,16 @@ import { Reel, Scrubber } from './scrub.js';
   const demoIO=new IntersectionObserver((entries)=>{
     entries.forEach(e=>{ const n=e.target.getAttribute('data-step');
       if(e.isIntersecting) fire(n); else reset(n); });
-  },{ threshold:0.55 });
+  },{ rootMargin:'-18% 0px -18% 0px' });
   sections.forEach(s=>demoIO.observe(s));
 
   // show rail only while within the §1 sections
+  const visible = new Set();
   const railIO=new IntersectionObserver((entries)=>{
-    const any=entries.some(e=>e.isIntersecting);
-    if(rail) rail.classList.toggle('show', any);
+    for (const e of entries) {
+      if (e.isIntersecting) visible.add(e.target); else visible.delete(e.target);
+    }
+    if(rail) rail.classList.toggle('show', visible.size > 0);
   },{threshold:0.1});
   sections.forEach(s=>railIO.observe(s));
 

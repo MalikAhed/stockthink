@@ -3,32 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>StockThink</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <title>StockThink · Chess game review</title>
+  <meta name="description" content="Review your chess games with Stockfish 18. See where the position changed, explore stronger moves and follow the explanation on the board.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161616'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='16' cy='9.5' r='4.6'/%3E%3Cpath d='M16 12.5l4.4 10.7H11.6z'/%3E%3Crect x='9.5' y='23.2' width='13' height='3.8' rx='1.9'/%3E%3C/g%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body class="pre-intro">
+<body class="light lite-cinema lite-gears">
+<script>
+  try { if (localStorage.getItem('st-theme') === 'dark') document.body.classList.remove('light'); } catch {}
+</script>
 <div id="cardFrame"></div>
 <div id="cardMask"></div>
 <div id="cardEdge"></div>
 <div id="amb1" style="opacity:0"></div><div id="amb2" style="opacity:0"></div>
 <div id="grain" style="opacity:0"></div><div id="vignette" style="opacity:0"></div>
 
-<nav>
-  <div class="brand">StockThink</div>
+<nav aria-label="Main navigation">
+  <a class="brand" href="#heroSec">StockThink</a>
   <div class="links"><a href="#useSec">Product</a><a href="#hookSec">How it works</a></div>
-  <button id="navThemeToggle" aria-label="Toggle theme"><span class="nav-toggle-icon">☀️</span><span id="navToggleLabel">Light</span></button>
+  <div class="actions">
+    <a class="mode" href="?view=3d" hidden>View in 3D</a>
+    <button id="navThemeToggle" aria-label="Toggle theme" hidden>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path class="moon" d="M20.8 14a9 9 0 0 1-10.9-11 9 9 0 1 0 10.9 11Z"/>
+        <path class="sun" d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0"/>
+      </svg>
+    </button>
+    <a class="open-review" href="../../app.html">Open app <span aria-hidden="true">↗</span></a>
+  </div>
 </nav>
 
-<main id="pageClip">
+<main id="pageClip" class="cg-wrap">
 <section class="sec hero" id="heroSec">
   <div id="canvasBg" style="position:absolute;inset:0;z-index:2;pointer-events:none;background:transparent"></div>
   <canvas id="cBack"></canvas>
   <canvas id="c"></canvas>
+  <div class="pieces" aria-hidden="true">
+    <div class="portrait bishop"></div>
+    <div class="portrait knight"></div>
+    <div class="portrait rook"></div>
+  </div>
   <div id="hero">
-    <h1 class="wordmark"><span class="w">STOCK</span><span class="w">THINK</span></h1>
+    <h1 class="wordmark" aria-label="StockThink"><span class="w">STOCK</span><span class="w">THINK</span></h1>
     <div id="tagline"><span class="dot"></span>The why behind every move<span class="dot"></span></div>
     <a class="hero-cta" href="../../app.html">Analyze your games <span aria-hidden="true">&rarr;</span></a>
   </div>
@@ -38,17 +54,11 @@
 <div class="s1step s1intro active" data-step="0">
           <div class="introposter">
               <div class="chainwrap">
-            <div class="chaintrack"><img class="chainb" data-color="#26c2a3" src="./icons/brilliant.svg" alt="brilliant"/><img class="chainb" data-color="#749bbf" src="./icons/great.svg" alt="great"/><img class="chainb" data-color="#81b64c" src="./icons/best.svg" alt="best"/><img class="chainb" data-color="#81b64c" src="./icons/excellent.svg" alt="excellent"/><img class="chainb" data-color="#95b776" src="./icons/good.svg" alt="good"/><img class="chainb" data-color="#a88865" src="./icons/book.svg" alt="book"/><img class="chainb" data-color="#f0c15c" src="./icons/inaccuracy.svg" alt="inaccuracy"/><img class="chainb" data-color="#e58f2a" src="./icons/mistake.svg" alt="mistake"/><img class="chainb" data-color="#ee6b55" src="./icons/miss.svg" alt="miss"/><img class="chainb" data-color="#ca3431" src="./icons/blunder.svg" alt="blunder"/><img class="chainb" data-color="#26c2a3" src="./icons/brilliant.svg" alt="brilliant"/><img class="chainb" data-color="#749bbf" src="./icons/great.svg" alt="great"/><img class="chainb" data-color="#81b64c" src="./icons/best.svg" alt="best"/><img class="chainb" data-color="#81b64c" src="./icons/excellent.svg" alt="excellent"/><img class="chainb" data-color="#95b776" src="./icons/good.svg" alt="good"/><img class="chainb" data-color="#a88865" src="./icons/book.svg" alt="book"/><img class="chainb" data-color="#f0c15c" src="./icons/inaccuracy.svg" alt="inaccuracy"/><img class="chainb" data-color="#e58f2a" src="./icons/mistake.svg" alt="mistake"/><img class="chainb" data-color="#ee6b55" src="./icons/miss.svg" alt="miss"/><img class="chainb" data-color="#ca3431" src="./icons/blunder.svg" alt="blunder"/></div>
+            <div class="chaintrack" aria-hidden="true"><img class="chainb" data-color="#26c2a3" src="./icons/brilliant.svg" alt="brilliant"/><img class="chainb" data-color="#749bbf" src="./icons/great.svg" alt="great"/><img class="chainb" data-color="#81b64c" src="./icons/best.svg" alt="best"/><img class="chainb" data-color="#81b64c" src="./icons/excellent.svg" alt="excellent"/><img class="chainb" data-color="#95b776" src="./icons/good.svg" alt="good"/><img class="chainb" data-color="#a88865" src="./icons/book.svg" alt="book"/><img class="chainb" data-color="#f0c15c" src="./icons/inaccuracy.svg" alt="inaccuracy"/><img class="chainb" data-color="#e58f2a" src="./icons/mistake.svg" alt="mistake"/><img class="chainb" data-color="#ee6b55" src="./icons/miss.svg" alt="miss"/><img class="chainb" data-color="#ca3431" src="./icons/blunder.svg" alt="blunder"/><img class="chainb" data-color="#26c2a3" src="./icons/brilliant.svg" alt="brilliant"/><img class="chainb" data-color="#749bbf" src="./icons/great.svg" alt="great"/><img class="chainb" data-color="#81b64c" src="./icons/best.svg" alt="best"/><img class="chainb" data-color="#81b64c" src="./icons/excellent.svg" alt="excellent"/><img class="chainb" data-color="#95b776" src="./icons/good.svg" alt="good"/><img class="chainb" data-color="#a88865" src="./icons/book.svg" alt="book"/><img class="chainb" data-color="#f0c15c" src="./icons/inaccuracy.svg" alt="inaccuracy"/><img class="chainb" data-color="#e58f2a" src="./icons/mistake.svg" alt="mistake"/><img class="chainb" data-color="#ee6b55" src="./icons/miss.svg" alt="miss"/><img class="chainb" data-color="#ca3431" src="./icons/blunder.svg" alt="blunder"/></div>
           </div>
               <h2 class="lead">The <span class="why" id="whyWord">&ldquo;why&rdquo;</span><br>behind every Stockfish move.</h2>
               <div class="kick">Open source &middot; runs in your browser</div>
-              <!-- TODO(landing): the real "ohhh" reaction photo goes here. Kept hidden until the
-                   asset exists — a visible placeholder above the fold undercut the premium feel.
-                   Restore by un-commenting and dropping the <img> into .ohh-img.
-              <div class="ohh-img" id="ohhImg">
-                <img src="" alt="A player reacting to a StockThink explanation">
-              </div> -->
-              <p class="by">Built by <span class="name">Malik Abuallatta</span> &mdash; to make you go <span class="ohh">&ldquo;ohhh.&rdquo;</span></p>
+              <p class="by">Built by <span class="name">Malik Abuallatta</span></p>
           </div>
         </div>
 </section>
@@ -58,9 +68,9 @@
           <div class="s1left">
             <div class="s1num">Step 01</div>
             <h3 class="s1title">Get your game <span id="titleReady">ready</span>.</h3>
-            <p class="s1sub">Paste a PGN from anywhere &mdash; chess.com, Lichess, or your own board &mdash; then hit analyse. Stockfish&nbsp;18 spins up right on your machine. No server, no waiting on anyone else.</p>
+            <p class="s1sub">Paste a PGN from Chess.com, Lichess or your own board. Stockfish&nbsp;18 analyzes the game on your device.</p>
           </div>
-          <div class="s1right">
+          <div class="s1right" inert aria-hidden="true">
             <div class="demo-stack" id="getReady">
               <!-- 1) paste box -->
               <div class="pgnwrap">
@@ -106,10 +116,10 @@
 <div class="s1step s1-appleft" data-step="2">
           <div class="s1left">
             <div class="s1num">Step 02</div>
-            <h3 class="s1title">Or just <span id="titleConnect">connect</span> chess.com</h3>
-            <p class="s1sub">Link your account and StockThink pulls in your game history &mdash; then pick any game and review it in one click. Yours, a rival&rsquo;s, or a streamer&rsquo;s.</p>
+            <h3 class="s1title">Or <span id="titleConnect">import</span> from Chess.com.</h3>
+            <p class="s1sub">Enter a Chess.com username and choose a public game to review. You can study your own games or follow a favorite player.</p>
           </div>
-          <div class="s1right">
+          <div class="s1right" inert aria-hidden="true">
             <div class="ccapp" id="ccApp">
               <div class="cc-search">
                 <div class="cc-search-box" id="ccBox">
@@ -155,7 +165,7 @@
             <h3 class="s1title">Learn from your <span class="glow-mistake"><svg class="inline-blunder-ico" viewBox="0 0 18 19" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="9.5" r="9" fill="#ca3431"/><path fill="#fff" d="M14.74 5A2.58 2.58 0 0 0 14 4a3.76 3.76 0 0 0-1.09-.56 4.07 4.07 0 0 0-1.2-.19 3.92 3.92 0 0 0-1.18.17 5.87 5.87 0 0 0-.9.37 3 3 0 0 0-.32.2 3.46 3.46 0 0 1 .42.63 3.29 3.29 0 0 1 .36 1.47.31.31 0 0 0 .19-.06l.11-.08a2.9 2.9 0 0 1 .29-.19 3.89 3.89 0 0 1 .41-.17 1.55 1.55 0 0 1 .48-.07 1.1 1.1 0 0 1 .72.24.72.72 0 0 1 .23.26.8.8 0 0 1 .07.34 1 1 0 0 1-.25.67 7.71 7.71 0 0 1-.65.63 6.2 6.2 0 0 0-.48.43 2.93 2.93 0 0 0-.45.54 2.55 2.55 0 0 0-.33.66 2.62 2.62 0 0 0-.13.83v.35a.24.24 0 0 0 0 .12.35.35 0 0 0 .17.17l.12 0h1.71l.12 0a.23.23 0 0 0 .1-.07.21.21 0 0 0 .06-.1.27.27 0 0 0 0-.12V10.3a1 1 0 0 1 .26-.7q.27-.28.66-.63a5.79 5.79 0 0 0 .51-.48 4.51 4.51 0 0 0 .48-.6 2.56 2.56 0 0 0 .36-.72 2.81 2.81 0 0 0 .14-1A2.66 2.66 0 0 0 14.74 5Z"/><path fill="#fff" d="M12.38 12.15H10.5l-.12 0a.34.34 0 0 0-.18.29v1.82a.36.36 0 0 0 .08.23.23.23 0 0 0 .1.07l.12 0h1.88a.24.24 0 0 0 .12 0 .26.26 0 0 0 .11-.07.36.36 0 0 0 .07-.1.28.28 0 0 0 0-.13V12.46a.27.27 0 0 0 0-.12.61.61 0 0 0-.07-.1.32.32 0 0 0-.23-.09ZM6.79 12.15H4.91l-.12 0a.34.34 0 0 0-.18.29v1.82a.36.36 0 0 0 .08.23.23.23 0 0 0 .1.07l.12 0H6.79a.24.24 0 0 0 .12 0A.26.26 0 0 0 7 14.51a.36.36 0 0 0 .07-.1.28.28 0 0 0 0-.13V12.46a.27.27 0 0 0 0-.12.61.61 0 0 0-.07-.1.32.32 0 0 0-.21-.09ZM8.39 4A3.76 3.76 0 0 0 7.3 3.48a4.07 4.07 0 0 0-1.2-.19A3.92 3.92 0 0 0 4.92 4a5.87 5.87 0 0 0-.9.37 3.37 3.37 0 0 0-.55.38l-.21.19a.32.32 0 0 0 0 .41l1 1.2a.26.26 0 0 0 .2.12.48.48 0 0 0 .24-.06l.11-.08a2.9 2.9 0 0 1 .29-.19l.4-.17A1.66 1.66 0 0 1 6 5.56a1.1 1.1 0 0 1 .72.24.72.72 0 0 1 .23.26A.77.77 0 0 1 7 6.4a1 1 0 0 1-.26.67 7.6 7.6 0 0 1-.64.63 6.28 6.28 0 0 0-.49.43 2.93 2.93 0 0 0-.45.54 2.72 2.72 0 0 0-.33.66 2.62 2.62 0 0 0-.13.83v.35a.43.43 0 0 0 0 .12.39.39 0 0 0 .08.1.18.18 0 0 0 .1.07.21.21 0 0 0 .12 0H6.72l.12 0a.23.23 0 0 0 .1-.07.36.36 0 0 0 .07-.1A.5.5 0 0 0 7 10.3a1 1 0 0 1 .27-.7A8 8 0 0 1 8 9c.18-.15.35-.31.52-.48A7 7 0 0 0 9 7.89a3.23 3.23 0 0 0 .36-.72 3.07 3.07 0 0 0 .13-1A2.66 2.66 0 0 0 9.15 5 2.58 2.58 0 0 0 8.39 4Z"/></svg>mistakes</span>.</h3>
             <p class="s1sub">Every move gets reviewed &mdash; your slips named in plain words, then the stronger move you missed is shown right on the board.</p>
           </div>
-          <div class="s1right">
+          <div class="s1right" inert aria-hidden="true">
             <div class="engwin r2win" id="r2Win">
               <div class="engbar">
                 <span class="engdots"><i></i><i></i><i></i></span>
@@ -174,7 +184,7 @@
                     <div class="rev-card-head" id="s4CardHead">
                       <img class="rev-card-ico" id="s4CardIco" src="./icons/miss.svg" alt="miss"/>
                       <span class="rev-card-title" id="s4CardTitle">Miss</span>
-                      <span class="rev-card-move" id="s4CardMove"><img class="rev-mv-ico" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wq.png" alt="Queen">f3</span>
+                      <span class="rev-card-move" id="s4CardMove"><piece class="rev-mv-ico white queen"></piece>f3</span>
                     </div>
                     <div class="rev-card-body" id="s4CardBody">
                       <span class="rev-idle" id="s4Idle">Following the moves&hellip;</span>
@@ -219,25 +229,25 @@
               <!-- 3D gears wrapped around the logo (gear.glb via logoGears.js):
                    .lg-back sits BEHIND the logo (z1), .lg-front in FRONT (z3) → real depth -->
               <canvas class="lg-canvas lg-back" aria-hidden="true"></canvas>
-              <img class="sf-logo" src="./stockfishLOGO.png" alt="Stockfish"/>
+              <img class="sf-logo" loading="lazy" src="./posters/knight-black.svg" alt=""/>
               <canvas class="lg-canvas lg-front" aria-hidden="true"></canvas>
             </div>
             <span class="sf-bubble tail-right lean-down" style="--tx:-250px;--ty:-60px;animation-delay:0s">
-              <span class="sf-line"><img class="sf-rate" src="./icons/best.svg" alt=""><span class="sf-mv"><img class="sf-pc" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wn.png" alt="">xe4</span><span class="sf-verdict v-best">Best move</span></span>
+              <span class="sf-line"><img class="sf-rate" src="./icons/best.svg" alt=""><span class="sf-mv"><piece class="sf-pc white knight"></piece>xe4</span><span class="sf-verdict v-best">Best move</span></span>
               <span class="sf-why">Why: wins a clean central pawn.</span>
             </span>
-            <span class="sf-bubble tail-left lean-down" style="--tx:248px;--ty:-50px;animation-delay:2s"><img class="sf-tip-ico" src="./icons/learnbooksvg.png" alt="">Castle early — king safety first.</span>
+            <span class="sf-bubble tail-left lean-down" style="--tx:248px;--ty:-50px;animation-delay:2s"><img class="sf-tip-ico" src="./icons/book.svg" alt="">Castle early — king safety first.</span>
             <span class="sf-bubble tail-right" style="--tx:-288px;--ty:24px;animation-delay:4s">
-              <span class="sf-line"><img class="sf-rate" src="./icons/blunder.svg" alt=""><span class="sf-mv"><img class="sf-pc" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wq.png" alt="">xh2??</span><span class="sf-verdict v-blunder">Blunder</span></span>
+              <span class="sf-line"><img class="sf-rate" src="./icons/blunder.svg" alt=""><span class="sf-mv"><piece class="sf-pc white queen"></piece>xh2??</span><span class="sf-verdict v-blunder">Blunder</span></span>
               <span class="sf-why">Why: the queen is lost to Kxh2.</span>
             </span>
             <span class="sf-bubble tail-left" style="--tx:280px;--ty:38px;animation-delay:6s">
-              <span class="sf-line"><img class="sf-rate" src="./icons/good.svg" alt=""><span class="sf-mv"><img class="sf-pc" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wb.png" alt="">g5</span><span class="sf-verdict v-good">Good move</span></span>
+              <span class="sf-line"><img class="sf-rate" src="./icons/good.svg" alt=""><span class="sf-mv"><piece class="sf-pc white bishop"></piece>g5</span><span class="sf-verdict v-good">Good move</span></span>
               <span class="sf-why">Why: pins the knight to the queen.</span>
             </span>
-            <span class="sf-bubble tail-right lean-up" style="--tx:-208px;--ty:104px;animation-delay:8s"><img class="sf-tip-ico" src="./icons/learnbooksvg.png" alt="">Rooks belong on open files.</span>
+            <span class="sf-bubble tail-right lean-up" style="--tx:-208px;--ty:104px;animation-delay:8s"><img class="sf-tip-ico" src="./icons/book.svg" alt="">Rooks belong on open files.</span>
             <span class="sf-bubble tail-left lean-up" style="--tx:220px;--ty:106px;animation-delay:10s">
-              <span class="sf-line"><img class="sf-rate" src="./icons/brilliant.svg" alt=""><span class="sf-mv"><img class="sf-pc" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wr.png" alt="">xf7!</span><span class="sf-verdict v-brilliant">Brilliant</span></span>
+              <span class="sf-line"><img class="sf-rate" src="./icons/brilliant.svg" alt=""><span class="sf-mv"><piece class="sf-pc white rook"></piece>xf7!</span><span class="sf-verdict v-brilliant">Brilliant</span></span>
               <span class="sf-why">Why: a rook sac that cracks the king open.</span>
             </span>
           </div>
@@ -250,7 +260,7 @@
   <div class="hookStage" id="hookStage">
     <div class="hookKick" id="hookKick">How StockThink works</div>
     <h2 class="hookTitle" id="hookTitle">Stockfish that talks<span class="hookDot" id="hookDot">.</span><span class="hookQ" id="hookQ">?</span></h2>
-    <div class="hookSub" id="hookSub">Three things happen the moment you hit analyse.</div>
+    <div class="hookSub" id="hookSub">From engine scores to moves you can play.</div>
   </div>
 </section>
 
@@ -262,11 +272,11 @@
   <canvas class="gear-canvas gear-back" aria-hidden="true"></canvas>
   <div class="s1step" data-step="7">
           <div class="s1left">
-            <div class="s1num">01 / 03</div>
-            <h3 class="s1title">The strongest engine — right in your browser.</h3>
-            <p class="s1sub">Stockfish 18 — the engine that outplays every grandmaster — runs entirely on your device. No servers, no uploads. Your games never leave your machine.</p>
+            <div class="s1num">01 / 02</div>
+            <h3 class="s1title">Stockfish in your browser.</h3>
+            <p class="s1sub">Stockfish compares the moves you played with its top choices. The engine runs locally, so you can analyze a pasted PGN without uploading the game.</p>
           </div>
-          <div class="s1right">
+          <div class="s1right" inert aria-hidden="true">
             <div class="engwin" id="engWin">
               <div class="engbar">
                 <span class="engdots"><i></i><i></i><i></i></span>
@@ -300,7 +310,7 @@
                     <div class="rev-card-head" id="engCardHead">
                       <img class="rev-card-ico" src="./icons/best.svg" alt="best"/>
                       <span class="rev-card-title">Best move</span>
-                      <span class="rev-card-move"><img class="rev-mv-ico" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wn.png" alt="Knight">Nxf7</span>
+                      <span class="rev-card-move"><piece class="rev-mv-ico white knight"></piece>Nxf7</span>
                     </div>
                     <div class="rev-card-body">
                       <div class="engskel" id="engSkel"><i></i><i></i><i></i><i></i></div>
@@ -310,8 +320,8 @@
                   <div class="engcard engml">
                     <div class="engcard-h">Moves</div>
                     <div class="ml-list">
-                      <div class="ml-row"><span class="ml-num">13</span><span class="ml-w"><img class="ml-pico" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/wn.png" alt="">g5</span><span class="ml-b">d5</span></div>
-                      <div class="ml-row"><span class="ml-num">14</span><span class="ml-w">exd5</span><span class="ml-b cur"><img class="ml-pico" src="https://images.chesscomfiles.com/chess-themes/pieces/neo/150/bn.png" alt="">xd5</span></div>
+                      <div class="ml-row"><span class="ml-num">13</span><span class="ml-w"><piece class="ml-pico white knight"></piece>g5</span><span class="ml-b">d5</span></div>
+                      <div class="ml-row"><span class="ml-num">14</span><span class="ml-w">exd5</span><span class="ml-b cur"><piece class="ml-pico black knight"></piece>xd5</span></div>
                     </div>
                   </div>
                   <div class="engcard enggraph">
@@ -336,7 +346,7 @@
 <section class="sec s1sec" data-step="8">
 <div class="s1step hiw2 lay-theater" data-step="8">
           <div class="cv-top">
-            <div class="wd-kicker">02 / 03</div>
+            <div class="wd-kicker">02 / 02</div>
             <h3 class="wd-title">How we process Stockfish’s output.</h3>
           </div>
           <div class="cv-stage">
@@ -345,30 +355,11 @@
         </div>
 </section>
 
-<!-- Beat 3 — "The coach" (data-step 10). AUTOPLAY 3D CINEMATIC (plan: coach-plan.md).
-     One Three.js scene: Claude logo acts out the overnight self-improvement loop. The
-     corner guide shows at rest, then fades when the cinematic plays. Scene: coach.js.
-     NOTE: book + board are PLACEHOLDER boxes this pass — choreography first, GLBs next. -->
-<section class="sec coach" data-step="10">
-  <!-- One full-viewport sticky stage, three explicit layers, all full-bleed (inset:0) and sharing one
-       centred coordinate space so the HTML overlays line up with the 3D projection (see coach.js). -->
-  <div class="coach-sticky">
-    <!-- z0 — the 3D stage. Composition is camera-driven; nothing here is laid out by CSS. -->
-    <canvas id="coachScene" class="coach-canvas"></canvas>
-    <!-- z1 — the 2D HUD overlay. JS mounts the caption, name + thought-bubble in here. pointer-events:none. -->
-    <div class="coach-overlay" id="coachOverlay">
-      <div class="coach-guide" id="coachGuide">
-        <div class="cg-tl">
-          <div class="wd-kicker">03 / 03</div>
-          <div class="wd-title">A coach that studies<br>while you sleep.</div>
-        </div>
-        <div class="cg-br">
-          <div class="cg-copy">Every night it gets a little better at explaining your game.</div>
-        </div>
-      </div>
-    </div>
-    <!-- z2 — chrome (dev replay; the dev Tune panel also mounts here). -->
-    <button class="coach-replay" id="coachReplay" type="button">↻ Replay</button>
+<section class="sec review-invite">
+  <div>
+    <h2>What did you miss?</h2>
+    <p>Replay a game and try the move Stockfish found.</p>
+    <a href="../../app.html">Analyze your games <span aria-hidden="true">→</span></a>
   </div>
 </section>
 
@@ -387,20 +378,14 @@
 </main><!-- /pageClip -->
 
 <footer class="page-corners">
-  <div class="meta bl">Chess Intelligence<br>Est. 2026</div>
-  <div class="meta br">Powered by analysis<br>Move by move</div>
+  <div class="meta bl">Stockfish 18<br>Local analysis</div>
+  <div class="meta br">Free to use<br>Open source</div>
 </footer>
 
 <div class="s1rail" id="s1rail">
   <div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
 </div>
 
-
-<div id="load">
-  <div class="lw" id="loadWord"></div>
-  <div class="bar"><i id="loadBar"></i></div>
-  <div class="pct" id="loadPct">0%</div>
-</div>
 
 <script type="module" src="./main.js"></script>
 </body>

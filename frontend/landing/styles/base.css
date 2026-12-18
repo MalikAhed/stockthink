@@ -40,8 +40,6 @@
 
   /* hero wordmark - split, king sits between via z-layering */
   #hero{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;transform:translateY(var(--hero-y))}
-  /* hero hidden until intro runs (prevents flash) */
-  .pre-intro .wordmark .w, .pre-intro #tagline, .pre-intro .hero-cta, .pre-intro nav, .pre-intro .meta{opacity:0}
   .wordmark{margin:0;display:flex;align-items:center;justify-content:center;gap:var(--wm-gap);
     font-family:'Bricolage Grotesque',sans-serif;font-weight:var(--wm-weight);font-size:var(--wm-size);
     line-height:0.9;letter-spacing:var(--wm-spacing);color:var(--wm-color);text-shadow:var(--wm-shadow);position:relative}
@@ -98,23 +96,6 @@
     color:var(--muted);font-family:'Inter';font-size:11px;font-weight:500;padding:9px 18px;letter-spacing:.06em;transition:.2s}
   #ctrls button:hover{border-color:var(--green-bright);color:var(--ink)}
   #ctrls button.active{background:rgba(118,150,86,0.16);border-color:var(--green-bright);color:var(--green-bright)}
-
-  #load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;
-    background:var(--load-bg);transition:opacity .8s ease, visibility .8s;color:var(--load-ink)}
-  #load.done{opacity:0;visibility:hidden;pointer-events:none}
-  #load .lw{font-family:'Bricolage Grotesque';font-weight:800;font-size:clamp(32px,7vw,72px);letter-spacing:-0.03em;
-    color:var(--load-ink);opacity:0.95;display:flex;overflow:hidden}
-  /* letters rise in (transform), then ILLUMINATE one-by-one as real load progress fills (.lit, set
-     by scene.js setProgress) — the wordmark literally lights up as the page loads. */
-  #load .lw span{display:inline-block;transform:translateY(110%);opacity:.26;
-    animation:loRise .7s cubic-bezier(.2,.8,.2,1) forwards;
-    transition:opacity .45s ease, text-shadow .45s ease}
-  #load .lw span.lit{opacity:1;text-shadow:0 0 22px color-mix(in srgb, var(--load-ink) 45%, transparent)}
-  @keyframes loRise{to{transform:translateY(0)}}
-  #load .bar{margin-top:26px;width:min(240px,50vw);height:2px;background:color-mix(in srgb, var(--load-ink) 18%, transparent);border-radius:2px;overflow:hidden}
-  #load .bar i{display:block;height:100%;width:0%;background:var(--load-ink);transition:width .3s ease;border-radius:2px}
-  #load .pct{margin-top:12px;font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.2em;color:color-mix(in srgb, var(--load-ink) 55%, transparent)}
-  @keyframes fade{0%,100%{opacity:.3}50%{opacity:.85}}
 
   /* LIGHT THEME */
   body.light{--bg:#faf8f4;--bg2:#fff;--ink:#16150f;--muted:#6b6a62;--line:rgba(22,21,15,0.1);--wm-color:#1a1a1a;--wm-shadow:0 26px 32px rgba(0,0,0,0.34);--dot-color:#1a1a1a;--dot-glow:rgba(20,20,20,0.4);--load-ink:#1a1a1a;--load-bg:#faf8f4;--focus:#5d7a3e}

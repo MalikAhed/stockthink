@@ -52,10 +52,8 @@ export default defineConfig(({ mode }) => ({
   // the browser-MCP screenshot loop literally sees type errors on the page.
   // enableBuild:false — `npm run build` already runs `tsc --noEmit`; the plugin
   // is only here for the live dev overlay, so don't double-typecheck on build.
-  plugins: [checker({ typescript: true, overlay: true, enableBuild: false }), editSavePlugin()],
-  // host:true so a headless browser / MCP can reach the dev server reliably;
-  // open:false because the MCP (not Vite) drives the browser.
-  server: { host: true, open: false, hmr: { overlay: true } },
+  plugins: [checker({ typescript: true, overlay: true, enableBuild: false }), process.env.STOCKTHINK_EDITOR === '1' && editSavePlugin()],
+  server: { host: '127.0.0.1', open: false, hmr: { overlay: true } },
   build: {
     target: 'es2022',
     // keep the engine wasm out of inlining/hashing concerns: it lives in frontend/public/

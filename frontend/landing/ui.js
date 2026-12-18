@@ -1,49 +1,40 @@
-// ===== NAV DARK / LIGHT THEME TOGGLE =====
-(function(){
-  const btn = document.getElementById('navThemeToggle');
-  const label = document.getElementById('navToggleLabel');
-  const icon = btn ? btn.querySelector('.nav-toggle-icon') : null;
-  if(!btn) return;
-  function applyTheme(light){
-    document.body.classList.toggle('light', light);
-    if(label) label.textContent = light ? 'Dark' : 'Light';
-    if(icon) icon.textContent = light ? '\uD83C\uDF19' : '\u2600\uFE0F';
-    if(window.setHeroTheme) window.setHeroTheme(light);
-    try{ localStorage.setItem('st-theme', light ? 'light' : 'dark'); }catch(e){}
-  }
-  btn.addEventListener('click', ()=> applyTheme(!document.body.classList.contains('light')));
-  try{
-    const saved = localStorage.getItem('st-theme');
-    if(saved === 'light') applyTheme(true);
-  }catch(e){}
-})();
+const toggle = document.getElementById('navThemeToggle');
+toggle.hidden = false;
+function syncTheme() {
+  const light = document.body.classList.contains('light');
+  toggle.setAttribute('aria-label', light ? 'Use dark theme' : 'Use light theme');
+  window.setHeroTheme?.(light);
+}
+toggle.addEventListener('click', () => {
+  const light = document.body.classList.toggle('light');
+  try { localStorage.setItem('st-theme', light ? 'light' : 'dark'); } catch {}
+  syncTheme();
+});
+syncTheme();
 
-// ===== color-sync the "why" word to the badge currently above it =====
-(function(){
-  function start(){
-    const why=document.getElementById('whyWord');
-    const track=document.querySelector('.chaintrack');
-    if(!why||!track) return;
-    const badges=[...track.querySelectorAll('.chainb')];
-    function tick(){
-      const wr=why.getBoundingClientRect();
-      const wx=wr.left+wr.width/2;
-      let best=null,bd=1e9;
-      for(const b of badges){
-        const br=b.getBoundingClientRect();
-        if(br.width===0) continue;
-        const bx=br.left+br.width/2;
-        const d=Math.abs(bx-wx);
-        if(d<bd){ bd=d; best=b; }
-      }
-      if(best){
-        const col=best.getAttribute('data-color');
-        why.style.color=col;
-        why.style.textShadow='0 0 22px '+col+'88, 0 0 46px '+col+'55';
-      }
-      requestAnimationFrame(tick);
+// Only sample the moving badge strip while visible. The color transition takes
+// half a second, so 8 updates/second suffice even on a 120 Hz display.
+const why = document.getElementById('whyWord');
+const badges = document.querySelectorAll('.chainb');
+let timer;
+function syncColor() {
+  const { left, width } = why.getBoundingClientRect();
+  const center = left + width / 2;
+  let distance = Infinity;
+  let color;
+  for (const badge of badges) {
+    const rect = badge.getBoundingClientRect();
+    const d = Math.abs(rect.left + rect.width / 2 - center);
+    if (d < distance) {
+      color = badge.dataset.color;
+      distance = d;
     }
-    tick();
   }
-  if(document.readyState!=='loading') start(); else addEventListener('DOMContentLoaded',start);
-})();
+  if (color) why.style.color = color;
+}
+if (why && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  new IntersectionObserver(([entry]) => {
+    clearInterval(timer);
+    if (entry.isIntersecting) timer = setInterval(syncColor, 125);
+  }).observe(why);
+}

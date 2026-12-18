@@ -3,17 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="StockThink — free chess game analysis in your browser. Paste a PGN, get a full chess.com-style game review powered by Stockfish." />
-    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="description" content="StockThink — free chess game analysis in your browser. Paste a PGN, get a move-by-move review powered by Stockfish." />
+    <meta name="theme-color" content="#f8f8f7" />
     <title>StockThink — Free Chess Game Review</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2381b64c'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='16' cy='9.5' r='4.6'/%3E%3Cpath d='M16 12.5l4.4 10.7H11.6z'/%3E%3Crect x='9.5' y='23.2' width='13' height='3.8' rx='1.9'/%3E%3C/g%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161616'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='16' cy='9.5' r='4.6'/%3E%3Cpath d='M16 12.5l4.4 10.7H11.6z'/%3E%3Crect x='9.5' y='23.2' width='13' height='3.8' rx='1.9'/%3E%3C/g%3E%3C/svg%3E" />
     <!-- Root now opens the marketing landing page; the app lives at ./app.html -->
-    <meta http-equiv="refresh" content="0; url=./frontend/landing/index.html" />
-    <link rel="canonical" href="./frontend/landing/index.html" />
-    <style>:root { color-scheme: dark; } html, body { margin: 0; height: 100%; background: #0a0a0a; }</style>
-    <script>location.replace('./frontend/landing/');</script>
+    <meta http-equiv="refresh" content="0; url=./frontend/landing/" />
+    <style>:root { color-scheme: light; } html, body { margin: 0; height: 100%; background: #f8f8f7; }</style>
+    <script>location.replace('./frontend/landing/' + location.search + location.hash);</script>
   </head>
   <body>
-    <a href="./frontend/landing/index.html">Continue to StockThink →</a>
+    <a href="./frontend/landing/">Continue to StockThink →</a>
   </body>
 </html>

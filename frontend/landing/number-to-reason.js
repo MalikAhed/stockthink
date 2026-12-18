@@ -6,16 +6,16 @@
 //      table (% + red→yellow→green heat map)  →  ④ the StockThink app appears, then we zoom into the
 //      explanation. Theme-aware stage; the IDE/terminal stay dark by design.
 import { Reel, Scrubber } from './scrub.js';
+import { pieceClass } from './demo-pieces.js';
 
 (function () {
   const stage = document.getElementById('n2rStage');
   if (!stage) return;
   const RMQ = matchMedia('(prefers-reduced-motion:reduce)');
-  const NEO = 'https://images.chesscomfiles.com/chess-themes/pieces/neo/150';
   // Keep local artwork visible in production. These must be static `new URL()` calls so Vite
   // fingerprints and copies the files instead of leaving page-relative paths inside JS strings.
   const ICONS = {
-    finder: new URL('./icons/dock/finder.png', import.meta.url).href,
+    finder: new URL('./icons/dock/folder.svg', import.meta.url).href,
     vscode: new URL('./icons/dock/vscode.svg', import.meta.url).href,
     chrome: new URL('./icons/dock/chrome.svg', import.meta.url).href,
     terminal: new URL('./icons/dock/terminal.svg', import.meta.url).href,
@@ -143,13 +143,13 @@ import { Reel, Scrubber } from './scrub.js';
       + '<div class="n2r-ach2">Review</div>'
       + '<div class="n2r-askel"><i></i><i></i><i></i></div>'
       + '<div class="n2r-ahead"><img class="n2r-aico" src="' + ICONS.blunder + '" alt="blunder"><span class="n2r-atitle">Blunder</span>'
-      + '<span class="n2r-amove"><img src="' + NEO + '/bb.png" alt="">Bd6</span></div>'
+      + '<span class="n2r-amove"><piece class="black bishop"></piece>Bd6</span></div>'
       + '<div class="n2r-abody">Your bishop is <b>pinned</b> — it can’t move without losing the queen behind it, so it’s as good as lost.</div>'
       + '</div>'
       + '<div class="n2r-acard n2r-amoves"><div class="n2r-ach">Moves</div><div class="n2r-amllist">'
       + '<div class="n2r-mlrow"><span class="n2r-mlnum">16</span><span class="n2r-mlw">Rd1</span><span class="n2r-mlb">Qd8</span></div>'
       + '<div class="n2r-mlrow"><span class="n2r-mlnum">17</span><span class="n2r-mlw">e4</span>'
-      + '<span class="n2r-mlb blun"><img src="' + NEO + '/bb.png" alt="">Bd6<img class="n2r-mlbadge" src="' + ICONS.blunder + '" alt=""></span></div>'
+      + '<span class="n2r-mlb blun"><piece class="black bishop"></piece>Bd6<img class="n2r-mlbadge" src="' + ICONS.blunder + '" alt=""></span></div>'
       + '</div></div>'
       + '<div class="n2r-acard n2r-agraph"><div class="n2r-ach">Eval history</div>'
       + '<svg class="n2r-agsvg" viewBox="0 0 100 30" preserveAspectRatio="none">'
@@ -183,7 +183,7 @@ import { Reel, Scrubber } from './scrub.js';
     let h = '';
     for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) h += '<div class="n2r-asq" style="left:' + c * 12.5 + '%;top:' + r * 12.5 + '%;background:' + ((r + c) % 2 ? '#739552' : '#ebecd0') + '"></div>';
     ['d6', 'd8'].forEach((sq) => { const p = xy(sq); h += '<div class="n2r-ahi" style="left:' + p.x + '%;top:' + p.y + '%"></div>'; });
-    for (const sq in APP_POS) { const p = xy(sq); h += '<div class="n2r-ap" style="left:' + p.x + '%;top:' + p.y + "%;background-image:url('" + NEO + '/' + APP_POS[sq] + ".png')\"></div>"; }
+    for (const sq in APP_POS) { const p = xy(sq); h += '<piece class="n2r-ap '+pieceClass(APP_POS[sq])+'" style="left:' + p.x + '%;top:' + p.y + '%"></piece>'; }
     b.innerHTML = h;
   }
 
