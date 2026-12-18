@@ -1,62 +1,61 @@
-/**
- * Live "try a move" analysis: the user moves a piece on the review board and
- * gets the SAME facts → classification → prose pipeline as the pre-analysis,
- * on demand. One lazy Stockfish worker, one search at a time, results cached
- * by FEN (the report seeds the cache, so most moves cost a single search).
- */
+/** One lazy Stockfish worker and a bounded position cache per review. */
 import { Chess, normalizeMove } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 import type { NormalMove } from 'chessops/types';
 import type { Ply } from './analysis/pgn';
-import { openingBook } from './analysis/openings';
-import { buildMoveReport, type MoveReport } from './analysis/report';
+import type { MoveReport } from './analysis/report';
+import { reconcileMate } from './analysis/refine';
 import { Engine, WorkerTransport, type PositionAnalysis } from './engine/engine';
 
-/** Fast-tier node budget: ~a second per search, deterministic on any device. */
 const LIVE_NODES = 75_000;
-
+const MAX_POSITIONS = 128;
 const ENGINE_URL = `${import.meta.env.BASE_URL}engine/stockfish-18-lite-single.js`;
 
-let enginePromise: Promise<Engine> | null = null;
+let engine: Engine | undefined;
 let queue: Promise<unknown> = Promise.resolve();
+let session = new AbortController();
 const cache = new Map<string, PositionAnalysis>();
-
-function getEngine(): Promise<Engine> {
-  if (!enginePromise) {
-    const engine = new Engine(new WorkerTransport(ENGINE_URL), { multiPv: 3, hashMb: 32 });
-    enginePromise = engine.init().then(() => engine);
-  }
-  return enginePromise;
-}
 
 /** Seed the cache with an analysis already computed by the game review. */
 export function seedLiveAnalysis(fen: string, analysis: PositionAnalysis): void {
-  if (!cache.has(fen)) cache.set(fen, analysis);
+  if (cache.has(fen)) return;
+  if (cache.size >= MAX_POSITIONS) cache.delete(cache.keys().next().value!);
+  cache.set(fen, analysis);
 }
 
-/** Analyze one FEN (cached; searches are serialized on the single worker). */
-function analyzeLive(fen: string): Promise<PositionAnalysis> {
-  const hit = cache.get(fen);
-  if (hit) return Promise.resolve(hit);
+/** Only jobs belonging to the current review may start or write to its cache. */
+function analyzeLive(fen: string, signal: AbortSignal): Promise<PositionAnalysis> {
   const job = queue.then(async () => {
-    const again = cache.get(fen);
-    if (again) return again;
-    const engine = await getEngine();
-    const analysis = await engine.analyze(fen, { nodes: LIVE_NODES });
-    cache.set(fen, analysis);
-    return analysis;
+    signal.throwIfAborted();
+    const hit = cache.get(fen);
+    if (hit) return hit;
+    try {
+      if (!engine) {
+        engine = new Engine(new WorkerTransport(ENGINE_URL), { multiPv: 3, hashMb: 16 });
+        await engine.init();
+        signal.throwIfAborted();
+      }
+      const analysis = await engine.analyze(fen, { nodes: LIVE_NODES });
+      signal.throwIfAborted();
+      seedLiveAnalysis(fen, analysis);
+      return analysis;
+    } catch (error) {
+      // A failed worker can be recreated on the next attempt. An old
+      // session's error must never close the next game's worker.
+      if (!signal.aborted) {
+        engine?.dispose();
+        engine = undefined;
+      }
+      throw error;
+    }
   });
-  queue = job.catch(() => undefined); // a failed search must not jam the queue
+  queue = job.catch(() => undefined);
   return job;
 }
 
-/**
- * Analyze a user move from `fenBefore` and return a fully classified
- * MoveReport — identical shape to the pre-analysis, so the coach bubble,
- * badge and chips render it with zero special cases.
- */
+/** Use the same facts, classification and explanations as a PGN review. */
 export async function liveMoveReport(
   fenBefore: string,
   rawMove: NormalMove,
@@ -72,7 +71,7 @@ export async function liveMoveReport(
   const fenAfter = makeFen(after.toSetup());
   const ply: Ply = {
     ply: plyIndex,
-    moveNumber: Math.ceil(plyIndex / 2),
+    moveNumber: pos.fullmoves,
     color,
     san,
     uci: makeUci(move),
@@ -80,16 +79,22 @@ export async function liveMoveReport(
     fenAfter,
     epdAfter: makeFen(after.toSetup(), { epd: true }),
   };
-  // before-position is usually seeded from the report → one live search
-  const beforeAnalysis = await analyzeLive(fenBefore);
-  const afterAnalysis = await analyzeLive(fenAfter);
-  return buildMoveReport(ply, beforeAnalysis, afterAnalysis, openingBook());
+  const { signal } = session;
+  const [beforeAnalysis, afterAnalysis, { buildMoveReport }] = await Promise.all([
+    analyzeLive(fenBefore, signal),
+    after.isEnd() ? undefined : analyzeLive(fenAfter, signal),
+    import('./analysis/report'),
+  ]);
+  signal.throwIfAborted();
+  return buildMoveReport(ply, reconcileMate(ply, beforeAnalysis, afterAnalysis), afterAnalysis);
 }
 
-/** Drop the worker and cache (when leaving the review for a new game). */
+/** Cancel active and queued work when leaving the review. */
 export function disposeLive(): void {
-  void enginePromise?.then(e => e.dispose());
-  enginePromise = null;
+  session.abort();
+  session = new AbortController();
+  engine?.dispose();
+  engine = undefined;
   queue = Promise.resolve();
   cache.clear();
 }

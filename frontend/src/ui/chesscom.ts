@@ -42,7 +42,7 @@ const TC_ICONS: Record<string, string> = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/></svg>',
 };
 const tcIcon = (timeClass: string): string =>
-  `<span class="cc-tc cc-tc-${timeClass}" title="${esc(cap(timeClass))}">${TC_ICONS[timeClass] ?? TC_ICONS.rapid}</span>`;
+  `<span class="cc-tc cc-tc-${esc(timeClass)}" title="${esc(cap(timeClass))}">${TC_ICONS[timeClass] ?? TC_ICONS.rapid}</span>`;
 
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -62,6 +62,7 @@ let selected = new Set<string>();
 let cached = new Set<string>(); // report-cache keys (uuid:tier)
 let busy: 'player' | 'games' | null = null;
 let error = '';
+let requestId = 0;
 let lastSearch = '';
 
 export function initChesscomTab(el: HTMLElement, cbs: ChesscomCallbacks): void {
@@ -94,6 +95,7 @@ async function loadPlayer(query: string): Promise<void> {
   const m = query.match(/chess\.com\/member\/([^/?#\s]+)/i);
   const username = (m ? m[1] : query).replace(/^@/, '').trim();
   if (!username) return;
+  const id = ++requestId;
   lastSearch = username;
   busy = 'player';
   error = '';
@@ -107,6 +109,7 @@ async function loadPlayer(query: string): Promise<void> {
       fetchRatings(username),
       fetchArchives(username),
     ]);
+    if (id !== requestId) return;
     player = p;
     ratings = r;
     archives = [...a].reverse();
@@ -119,6 +122,7 @@ async function loadPlayer(query: string): Promise<void> {
     monthUrl = '';
     render();
   } catch (e) {
+    if (id !== requestId) return;
     busy = null;
     error = e instanceof Error ? e.message : String(e);
     render();
@@ -126,6 +130,7 @@ async function loadPlayer(query: string): Promise<void> {
 }
 
 async function loadMonth(url: string): Promise<void> {
+  const id = ++requestId;
   monthUrl = url;
   busy = 'games';
   error = '';
@@ -135,9 +140,11 @@ async function loadMonth(url: string): Promise<void> {
   render();
   try {
     const month = await fetchMonth(url);
+    if (id !== requestId) return;
     games = month.games;
     hidden = month.hidden;
   } catch (e) {
+    if (id !== requestId) return;
     error = e instanceof Error ? e.message : String(e);
   }
   busy = null;
@@ -150,7 +157,7 @@ function render(): void {
     <form id="cc-form" class="cc-search">
       <div class="cc-search-box">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-        <input id="cc-user" type="text" placeholder="chess.com username" autocomplete="off"
+        <input id="cc-user" aria-label="Chess.com username" type="text" placeholder="chess.com username" autocomplete="off"
                spellcheck="false" value="${esc(lastSearch)}" ${busy === 'player' ? 'disabled' : ''}>
       </div>
       <button type="submit" class="primary" ${busy === 'player' ? 'disabled' : ''}>
@@ -158,7 +165,7 @@ function render(): void {
       </button>
     </form>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
-    ${player ? playerCardHtml() : busy !== 'player' && !error ? `<p class="hint cc-blurb">Look up any account and review its games — yours, a rival's, or a streamer's. Pick several and pre-analyze them in the background while you read the first review.</p>` : ''}
+    ${player ? playerCardHtml() : busy !== 'player' && !error ? `<p class="hint cc-blurb">Search public games by username. This sends the lookup to Chess.com.</p>` : ''}
     ${player ? gamesHtml() : ''}`;
 
   $('#cc-form')?.addEventListener('submit', e => {
@@ -185,6 +192,9 @@ function render(): void {
   for (const row of host.querySelectorAll<HTMLElement>('.cc-row')) {
     const game = games.find(g => g.uuid === row.dataset.uuid);
     if (!game) continue;
+    row.addEventListener('keydown', e => {
+      if (e.target === row && e.key === 'Enter') callbacks.review(game);
+    });
     row.addEventListener('click', () => callbacks.review(game));
     // the visible span is the click target — stop it at the label or the
     // row handler underneath would open the review on every tick
@@ -245,7 +255,7 @@ function gamesHtml(): string {
         : `<p class="hint">No standard games this month.</p>`;
   return `
     <div class="cc-toolbar">
-      <select id="cc-month">${options}</select>
+      <select id="cc-month" aria-label="Game month">${options}</select>
       <span class="cc-count">${busy === 'games' ? '' : `${games.length} games${hidden ? ` · ${hidden} variant games hidden` : ''}`}</span>
       <span class="cc-select-links">Select <button type="button" id="cc-sel-page">shown</button> · <button type="button" id="cc-sel-none">none</button></span>
     </div>
@@ -265,8 +275,8 @@ function rowHtml(g: CcGame): string {
     `<span class="cc-dot ${s}"></span><span class="cc-name ${s === side ? 'me' : ''}">${esc(g[s].username)}</span><span class="cc-elo">(${g[s].rating})</span>`;
   const acc = g.accuracies?.[side];
   return `
-    <div class="cc-row" data-uuid="${esc(g.uuid)}" title="Open game review">
-      <label class="cc-check"><input type="checkbox" ${selected.has(g.uuid) ? 'checked' : ''}><span></span></label>
+    <div class="cc-row" tabindex="0" data-uuid="${esc(g.uuid)}" title="Open game review">
+      <label class="cc-check"><input type="checkbox" aria-label="Select game" ${selected.has(g.uuid) ? 'checked' : ''}><span></span></label>
       ${tcIcon(g.timeClass)}
       <div class="cc-game">
         <div class="cc-players">${playerSpan('white')}<span class="cc-vs">vs</span>${playerSpan('black')}</div>
@@ -286,21 +296,23 @@ function updateStatuses(): void {
     const uuid = row.dataset.uuid!;
     const status = row.querySelector<HTMLElement>('.cc-status')!;
     const box = row.querySelector<HTMLInputElement>('input[type=checkbox]')!;
-    const state = snap.states.get(uuid);
+    const id = reportKey(uuid, callbacks.getTier());
+    const state = snap.states.get(id);
     let chip = '';
     if (isCached(uuid)) {
       chip = `<span class="chip done" title="Opens instantly">✓ Analyzed</span>`;
-    } else if (state === 'analyzing' && snap.active?.id === uuid) {
+    } else if (state === 'analyzing' && snap.active?.id === id) {
       const pct = snap.active.total ? Math.round((snap.active.done / snap.active.total) * 100) : 0;
       chip = `<span class="chip busy"><span class="cc-spin"></span>${pct}%</span>`;
     } else if (state === 'queued') {
       chip = `<span class="chip queued">Queued</span>`;
     } else if (state === 'failed') {
-      chip = `<span class="chip failed" title="${esc(snap.failures.get(uuid) ?? '')}">Failed</span>`;
+      chip = `<span class="chip failed" title="${esc(snap.failures.get(id) ?? '')}">Failed</span>`;
     }
     status.innerHTML = chip;
     const settled = isCached(uuid) || state === 'queued' || state === 'analyzing';
     box.disabled = settled;
+    box.checked = selected.has(uuid);
     if (settled) {
       selected.delete(uuid);
       box.checked = false; // the chip tells the story from here
@@ -322,7 +334,7 @@ function updateStatuses(): void {
 function selectPage(): void {
   const snap = analysisQueue.snapshot();
   for (const g of games.slice(0, shown)) {
-    const state = snap.states.get(g.uuid);
+    const state = snap.states.get(reportKey(g.uuid, callbacks.getTier()));
     if (!isCached(g.uuid) && state !== 'queued' && state !== 'analyzing') selected.add(g.uuid);
   }
   for (const row of host.querySelectorAll<HTMLElement>('.cc-row')) {
@@ -337,7 +349,7 @@ function preanalyzeSelected(): void {
   const jobs = games
     .filter(g => selected.has(g.uuid) && !isCached(g.uuid))
     .map(g => ({
-      id: g.uuid,
+      id: reportKey(g.uuid, tier),
       pgn: g.pgn,
       tier,
       label: `${g.white.username} vs ${g.black.username}`,

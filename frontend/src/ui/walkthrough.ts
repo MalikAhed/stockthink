@@ -4,8 +4,7 @@
  * an arrow, and ONE friendly sentence derived purely from the board
  * (capture / check / mate / castle / promotion — all machine-verified, R4).
  *
- * Depth is capped at 3 full moves (6 plies): deeper lines get an honest
- * "we'll explain further in the future" note instead of unexplained SAN soup.
+ * Captions cover three full moves. Later plies show the continuation.
  */
 import { Chess } from 'chessops/chess';
 import { parseFen, makeFen } from 'chessops/fen';
@@ -14,7 +13,8 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove, Role } from 'chessops/types';
 import type { VariationChip } from '@backend/compose/compose';
 import { createsFork, createsMateThreat, trapsPieces, winsTempo } from '@backend/concepts/detectors';
-import { pinsCreatedEx, seeCapture } from '@backend/concepts/primitives';
+import { pinsCreatedEx, materialDiff } from '@backend/concepts/primitives';
+import { PIECE_VALUES } from '@backend/concepts/board';
 import { positionalPurposes } from '@backend/concepts/positional';
 import type { PositionalFact } from '@backend/concepts/positional';
 import { composeComment } from '@backend/compose/compose';
@@ -55,27 +55,18 @@ const ROLE_NAME: Record<Role, string> = {
 const SQUARE = (sq: number): string =>
   'abcdefgh'[sq & 7] + String((sq >> 3) + 1);
 
-const PIECE_VALUE: Record<Role, number> = {
-  pawn: 1,
-  knight: 3,
-  bishop: 3,
-  rook: 5,
-  queen: 9,
-  king: 0,
-};
-
 /** What the line concretely achieves for its first mover — the WHY proof. */
 export interface LineOutcome {
   kind: 'mate' | 'material';
   /** Full moves by the first mover until mate. */
   mateIn?: number;
-  /** Biggest single victim along the winning sequence. */
+  /** Name a piece only for a clean, unreciprocated capture. */
   pieceWon?: Role;
 }
 
 /**
  * Walk up to `maxPlies` of the PV and report the machine-verified outcome:
- * forced mate, or a net material win measured at a QUIET point (so a PV cut
+ * mate in this line, or a net material gain measured at a quiet point (so a PV cut
  * mid-exchange never miscounts). Null = nothing concrete to promise.
  */
 export function lineOutcome(
@@ -92,57 +83,55 @@ export function lineOutcome(
     return null;
   }
 
-  let net = 0; // first-mover POV, pawns
-  let netAtQuiet = 0;
-  let bestVictim: Role | null = null;
-  let bestVictimAtQuiet: Role | null = null;
-
-  for (let i = 0; i < Math.min(uciPv.length, maxPlies); i++) {
-    const move = parseUci(uciPv[i]) as NormalMove | undefined;
-    if (!move || !pos.isLegal(move)) break;
-    const mover = i % 2 === 0 ? 1 : -1;
-    const victim = pos.board.get(move.to);
-    const isEp =
-      pos.board.get(move.from)?.role === 'pawn' && (move.from & 7) !== (move.to & 7) && !victim;
-    const captured = victim?.role ?? (isEp ? 'pawn' : undefined);
-    if (captured) {
-      net += mover * PIECE_VALUE[captured];
-      if (mover === 1 && (!bestVictim || PIECE_VALUE[captured] > PIECE_VALUE[bestVictim]))
-        bestVictim = captured;
+  const first = pos.turn;
+  const start = materialDiff(pos.board, first);
+  let captures = 0;
+  let victimRole: Role | undefined;
+  let settled = false;
+  for (const [i, uci] of uciPv.slice(0, maxPlies).entries()) {
+    const move = parseUci(uci);
+    if (!move || !('from' in move) || !pos.isLegal(move)) return null;
+    const target = pos.board.get(move.to);
+    const takes = target && target.color !== pos.turn;
+    const isEp = !target && pos.board.pawn.has(move.from) && move.to === pos.epSquare;
+    if (takes || isEp) {
+      captures++;
+      if (pos.turn === first) victimRole = target?.role ?? 'pawn';
     }
-    if (move.promotion) net += mover * (PIECE_VALUE[move.promotion] - 1);
+    const turn = pos.turn;
     pos.play(move);
-    if (pos.isCheckmate())
-      // mate delivered by whoever just moved — only the first mover's counts
-      return mover === 1 ? { kind: 'mate', mateIn: Math.floor(i / 2) + 1 } : null;
-    if (!captured && !pos.isCheck()) {
-      // quiet point: the exchange (if any) has settled — bank the count
-      netAtQuiet = net;
-      bestVictimAtQuiet = bestVictim;
+    if (pos.isCheckmate()) {
+      const mateIn = Math.floor(i / 2) + 1;
+      return turn === first ? { kind: 'mate', mateIn } : null;
     }
+    if (pos.isEnd()) return null;
+    settled = !takes && !isEp && !move.promotion && !pos.isCheck();
   }
 
-  if (netAtQuiet >= 3 && bestVictimAtQuiet && bestVictimAtQuiet !== 'pawn')
-    return { kind: 'material', pieceWon: bestVictimAtQuiet };
-  if (netAtQuiet >= 1 && bestVictimAtQuiet)
-    return { kind: 'material', pieceWon: 'pawn' };
-  return null;
+  const net = materialDiff(pos.board, first) - start;
+  if (!settled || net <= 0) return null;
+  return captures === 1 && victimRole && PIECE_VALUES[victimRole] === net
+    ? { kind: 'material', pieceWon: victimRole }
+    : { kind: 'material' };
 }
 
-/** Outcome → the WHY clause for the intro caption. */
+/** One principal variation illustrates a possible continuation. Only a
+ * mating move on the very next ply is mate by inspection. */
 const outcomeClause = (o: LineOutcome): string =>
   o.kind === 'mate'
     ? o.mateIn === 1
-      ? 'it forces checkmate on the spot'
-      : 'it forces checkmate'
-    : `it wins ${o.pieceWon === 'pawn' ? 'a pawn' : `a ${ROLE_NAME[o.pieceWon ?? 'knight']}`}`;
+      ? 'it gives immediate checkmate'
+      : 'this line ends in checkmate'
+    : o.pieceWon
+      ? `this line wins a ${o.pieceWon}`
+      : 'this line gains material';
 
 /** Friendly lead-ins so consecutive steps don't read like a metronome. */
 const YOUR_LEADS = ['You play', 'Now', 'Then comes', 'And now'];
 const OPP_LEADS = [
   'The expected reply is',
-  'Your opponent would likely answer',
-  'The best defense is',
+  'The reply in this line is',
+  'The line continues with',
   'The opponent tries',
 ];
 
@@ -197,12 +186,12 @@ function positionalWhy(f: PositionalFact): string {
   switch (f.kind) {
     case 'castles':
       return f.side === 'king'
-        ? 'tucking the king to safety and connecting the rooks'
-        : 'castling long, bringing the king to safety and the rook into play';
+        ? 'moving the king off the center and the rook to the f-file'
+        : 'castling long and placing the rook on the d-file';
     case 'passed_pawn':
-      return `creating a passed pawn on ${f.square} that no enemy pawn can stop`;
+      return `creating a passed pawn on ${f.square}`;
     case 'simplifies_ahead':
-      return 'trading down while ahead — every swap brings the win closer';
+      return 'trading down while ahead in material';
     case 'releases_pin':
       return `freeing the ${ROLE_NAME[f.role]} from the pin`;
     case 'rook_open_file':
@@ -240,12 +229,9 @@ function topPositional(before: Chess, move: NormalMove): PositionalFact | null {
   return facts.reduce((a, b) => (POS_RANK[a.kind] <= POS_RANK[b.kind] ? a : b));
 }
 
-/**
- * Up to two board-verified clauses explaining WHY a move is played. `punish`
- * frames captures as material WON (the refutation's job) instead of merely
- * "taken", and is used when narrating the line that refutes a bad move.
- */
-function reasonClauses(before: Chess, move: NormalMove, punish: boolean): string[] {
+// A capture may be a recapture or the start of a trade. Describe what
+// happened on the board without inferring the outcome of the exchange.
+function reasonClauses(before: Chess, move: NormalMove): string[] {
   const clauses: string[] = [];
   const piece = before.board.get(move.from);
   const victim = before.board.get(move.to);
@@ -253,7 +239,7 @@ function reasonClauses(before: Chess, move: NormalMove, punish: boolean): string
 
   if (victim) {
     const target = `the ${ROLE_NAME[victim.role]} on ${SQUARE(move.to)}`;
-    clauses.push(punish && seeCapture(before, move) >= 0 ? `winning ${target}` : `taking ${target}`);
+    clauses.push(`taking ${target}`);
   } else if (isEp) {
     clauses.push('capturing en passant');
   }
@@ -273,8 +259,7 @@ function reasonClauses(before: Chess, move: NormalMove, punish: boolean): string
 
 /**
  * One board-verified sentence for a move that leads with its PURPOSE (why the
- * engine plays it) rather than narrating coordinates. `mode` shapes the frame:
- * 'good'/'defense' explain intent, 'punish' explains what the move wins/threatens.
+ * engine plays it) rather than narrating coordinates.
  * Every clause is machine-verified (R4); when nothing concrete fires we fall
  * back to a plain factual statement rather than inventing a reason.
  */
@@ -284,14 +269,14 @@ function describeMove(
   san: string,
   yours: boolean,
   moveIdx: number,
-  mode: 'good' | 'defense' | 'punish',
 ): string {
   const lead = yours
     ? YOUR_LEADS[Math.floor(moveIdx / 2) % YOUR_LEADS.length]
     : OPP_LEADS[Math.floor(moveIdx / 2) % OPP_LEADS.length];
 
   const piece = pos.board.get(move.from);
-  const victim = pos.board.get(move.to);
+  const target = pos.board.get(move.to);
+  const victim = target?.color !== pos.turn ? target : undefined;
   const after = pos.clone();
   after.play(move);
   const mate = after.isCheckmate();
@@ -304,10 +289,10 @@ function describeMove(
 
   let clauses: string[];
   if (san.startsWith('O-O-O'))
-    clauses = ['castling long, bringing the king to safety and the rook into play'];
-  else if (san.startsWith('O-O')) clauses = ['castling — the king tucks away and the rooks connect'];
+    clauses = ['castling long and placing the rook on the d-file'];
+  else if (san.startsWith('O-O')) clauses = ['castling and placing the rook on the f-file'];
   else if (move.promotion) clauses = [`promoting to a ${ROLE_NAME[move.promotion]}`];
-  else clauses = reasonClauses(pos, move, mode === 'punish');
+  else clauses = reasonClauses(pos, move);
 
   // honest fallback: no verified purpose found — name the move, claim nothing
   if (!clauses.length) clauses = [`bringing the ${ROLE_NAME[piece?.role ?? 'pawn']} to ${SQUARE(move.to)}`];
@@ -342,28 +327,31 @@ export function buildWalkthrough(
 
   const steps: WalkthroughStep[] = [];
   const firstUci = chip.uciPv[0];
-  const firstSan = chip.sanPv[0] ?? '';
+  const initial = firstUci ? parseUci(firstUci) : undefined;
+  if (!initial || !('from' in initial) || !pos.isLegal(initial)) return [];
+  const firstSan = makeSan(pos, initial);
+  const destination = (uci: string, san: string): string =>
+    san.startsWith('O-O') ? (san.startsWith('O-O-O') ? 'c' : 'g') + uci[1] : uci.slice(2, 4);
 
-  // WHY proof: what the line concretely achieves (mate / material), verified
-  // by walking the PV itself — never promised on vibes.
+  // Replay the line before naming its outcome.
   const outcome = lineOutcome(chip.fen, chip.uciPv);
   let intro: string;
   if (chip.kind === 'best') {
-    const opener = playedWasFine
-      ? `${playedSan ?? 'Your move'} was a fine choice — the engine just liked ${firstSan} a touch more`
-      : playedSan
-        ? `Instead of ${playedSan}, this was the moment for ${firstSan}`
-        : `The strongest idea here was ${firstSan}`;
+    const opener = firstSan === playedSan
+      ? `You found ${firstSan}`
+      : playedWasFine
+        ? `${playedSan ?? 'Your move'} was a fine choice. Compare it with ${firstSan}`
+        : playedSan
+          ? `Instead of ${playedSan}, consider ${firstSan}`
+          : `The suggested move is ${firstSan}`;
     intro = outcome
       ? `${opener} — ${outcomeClause(outcome)}. Step through to see how.`
       : `${opener}. Step through it at your own pace.`;
   } else {
-    const punish = outcome
-      ? outcome.kind === 'mate'
-        ? `${firstSan} leads to checkmate`
-        : `${firstSan} wins your ${outcome.pieceWon === 'pawn' ? 'pawn' : ROLE_NAME[outcome.pieceWon ?? 'knight']}`
-      : `the reply ${firstSan} punishes it`;
-    intro = `So what was wrong with ${playedSan ?? 'that move'}? Watch — ${punish}.`;
+    const reply = outcome?.kind === 'mate'
+      ? `The line starting with ${firstSan} ends in checkmate`
+      : `Follow the reply ${firstSan} on the board`;
+    intro = `What was wrong with ${playedSan ?? 'that move'}? ${reply}.`;
   }
 
   steps.push({
@@ -371,7 +359,7 @@ export function buildWalkthrough(
     arrow: firstUci
       ? {
           orig: firstUci.slice(0, 2),
-          dest: firstUci.slice(2, 4),
+          dest: destination(firstUci, firstSan),
           brush: youAreFirstMover ? 'green' : 'yellow',
         }
       : undefined,
@@ -385,28 +373,24 @@ export function buildWalkthrough(
     if (!move || !pos.isLegal(move)) break;
     const san = makeSan(pos, move);
     const yours = youAreFirstMover ? i % 2 === 0 : i % 2 === 1;
-    // in a refutation the opponent's moves (not "yours") are the punishment —
-    // frame them by what they win/threaten; everything else explains intent.
-    const mode: 'good' | 'defense' | 'punish' =
-      chip.kind === 'refutation' && !yours ? 'punish' : yours ? 'good' : 'defense';
     const confident = i < CONFIDENT_PLIES;
     const caption = confident
-      ? describeMove(pos, move, san, yours, i, mode)
+      ? describeMove(pos, move, san, yours, i)
       : `The engine continues with ${san}.`;
     pos.play(move);
     steps.push({
       fen: makeFen(pos.toSetup()),
-      lastMove: [chip.uciPv[i].slice(0, 2), chip.uciPv[i].slice(2, 4)],
+      lastMove: [chip.uciPv[i].slice(0, 2), destination(chip.uciPv[i], san)],
       arrow: {
         orig: chip.uciPv[i].slice(0, 2),
-        dest: chip.uciPv[i].slice(2, 4),
+        dest: destination(chip.uciPv[i], san),
         brush: yours ? 'green' : 'yellow',
       },
       caption,
       // the honesty note shows once, on the first beyond-our-depth step (W3)
       note:
         i === CONFIDENT_PLIES
-          ? 'We keep explanations to 3 moves for now — deeper, well-explained lines are coming as the coach learns more.'
+          ? 'After 3 moves, the remaining steps show the continuation without commentary.'
           : undefined,
       side: yours ? 'you' : 'opponent',
     });
@@ -443,7 +427,7 @@ export function renderSpotlightCard(
   el.innerHTML = `
     <div class="spotlight-card ${kind}">
       <div class="spot-head">
-        <span class="spot-tag">${kind === 'best' ? '✨ Best move' : '🔍 Why it fails'}</span>
+        <span class="spot-tag">${kind === 'best' ? 'Best move' : 'Opponent’s reply'}</span>
         <button class="spot-exit" title="Back to the game (Esc)">✕</button>
       </div>
       <div class="spot-title">${renderRich(title, [steps[0].fen])}</div>
@@ -482,7 +466,7 @@ export function renderTryCard(
       <div class="spot-verdict">
         <img class="spot-badge" src="${badgeUrl(m.classification)}" alt="${m.classification}" draggable="false">
         <span class="spot-verdict-label"><span class="san">${renderRich(m.san, [m.fenBefore])}</span> is <span style="color:${CLASS_COLORS[m.classification]}">${headline(m.classification)}</span></span>
-        <span class="spot-eval">${formatEval(m.evalAfter)}</span>
+        <span class="spot-eval">${m.san.endsWith('#') ? 'Mate' : formatEval(m.evalAfter)}</span>
       </div>
       <div class="spot-caption you">${renderRich(composeComment(m).text, [m.fenBefore, m.fenAfter])}</div>`
     : `
@@ -490,7 +474,7 @@ export function renderTryCard(
   el.innerHTML = `
     <div class="spotlight-card trymode">
       <div class="spot-head">
-        <span class="spot-tag try">🧪 Your move</span>
+        <span class="spot-tag try">Your move</span>
       </div>
       ${body}
       <div class="spot-controls">

@@ -1,11 +1,10 @@
 /**
- * Stage-3 classification (V2) — pure math over the engine pass + stage-2
- * facts. Formulas unchanged from the research digest:
+ * StockThink labels use the engine pass and tactical facts.
  *
- * - chess.com expected-points ladder on mover-POV win% drop:
- *   Best 0 / Excellent ≤2 / Good ≤5 / Inaccuracy ≤10 / Mistake ≤20 / Blunder >20,
- *   softened one step in already-decided positions (chess.com leniency)
- * - Book: EPD match in the lichess CC0 opening book.
+ * - Heuristic ladder on mover-POV win% drop:
+ *   Best PV1 / Excellent ≤2 / Good ≤5 / Inaccuracy ≤10 / Mistake ≤20 / Blunder >20,
+ *   softened one step in already-decided positions
+ * - Book: named position with at most five percentage points lost.
  * - Forced: single legal move (stage-2 fact).
  * - Brilliant: clean-room freechess rule — a SEE-verified sacrifice that is
  *   (near-)best and doesn't leave the mover lost.
@@ -42,11 +41,12 @@ export function classifyMove(
 ): Classification {
   const facts = m.facts;
 
-  if (isBook) return 'book';
   if (has(facts, 'forced')) return 'forced';
   if (has(facts, 'delivers_mate')) return 'best';
 
   const drop = m.winDrop;
+  // Named openings include unsound gambits and traps, not just sound moves.
+  if (isBook && drop <= 5) return 'book';
   const afterPov = povPercent(m.color, m.winPercentAfter);
   const beforePov = povPercent(m.color, winPercent(m.evalBefore));
 
@@ -64,7 +64,7 @@ export function classifyMove(
   if (missedConcrete && drop >= 10 && afterPov >= 45) return 'miss';
 
   let verdict: Classification;
-  if (m.wasBest || drop <= 0) verdict = 'best';
+  if (m.wasBest) verdict = 'best';
   else if (drop <= 2) verdict = 'excellent';
   else if (drop <= 5) verdict = 'good';
   else if (drop <= 10) verdict = 'inaccuracy';
@@ -86,12 +86,7 @@ export function classifyMove(
   return verdict;
 }
 
-/**
- * Per-classification accuracy score, CAPS2-style (chess.com): game accuracy
- * is the plain average of these across a player's moves — book/forced count
- * as perfect, errors cost by severity. Values from the freechess clean-room
- * reimplementation of chess.com's Game Review.
- */
+/** Heuristic weights used only for StockThink’s game-level accuracy estimate. */
 export const classificationScore: Record<Classification, number> = {
   brilliant: 1,
   great: 1,

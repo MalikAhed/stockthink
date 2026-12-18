@@ -17,7 +17,7 @@ import {
   type CcGame,
 } from '@backend/chesscom/api';
 import { AnalysisQueue, type AnalyzeFn } from '@backend/chesscom/queue';
-import { cachedKeys, getReport, putReport } from '@backend/chesscom/store';
+import { cachedKeys, getReport, putReport, reportKey } from '@backend/chesscom/store';
 
 const rawGame = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   uuid: 'g1',
@@ -127,7 +127,9 @@ describe('report store (memory fallback)', () => {
     await putReport('u1', 'standard', report);
     expect(await getReport('u1', 'standard')).toEqual(report);
     expect(await getReport('u1', 'deep')).toBeNull();
-    expect(await cachedKeys()).toContain('u1:standard');
+    const keys = await cachedKeys();
+    expect(keys).toContain(reportKey('u1', 'standard'));
+    expect(keys).not.toContain('u1:standard'); // pre-reply-line schema
   });
 });
 
@@ -227,6 +229,59 @@ describe('AnalysisQueue', () => {
     expect(q.snapshot().states.has('later')).toBe(false);
     expect(q.snapshot().active).toBeNull();
     expect(calls).toHaveLength(2);
+  });
+
+  it('rapid foreground requests park the interrupted game only once', async () => {
+    const { calls, fn } = fakeAnalyzer();
+    const q = new AnalysisQueue(fn, async () => {});
+    q.enqueue([job('bg')]);
+    const a = q.runNow(job('a'));
+    const b = q.runNow(job('b'));
+    await tick();
+    expect(q.snapshot().pendingCount).toBe(2);
+    calls[1].resolve(fakeReport('b'));
+    await b;
+    calls[2].resolve(fakeReport('a'));
+    await a;
+    calls[3].resolve(fakeReport('bg'));
+    await tick();
+    expect(calls.map(c => c.pgn)).toEqual(['pgn-bg', 'pgn-b', 'pgn-a', 'pgn-bg']);
+    expect(q.snapshot().active).toBeNull();
+  });
+
+  it('a stale result cannot overwrite a retry or get cached after cancellation', async () => {
+    // Simulate an analyzer finishing after abort without observing the signal.
+    const { calls, fn } = fakeAnalyzer();
+    const saved: string[] = [];
+    const q = new AnalysisQueue((pgn, tier, progress) => fn(pgn, tier, progress), async uuid => {
+      saved.push(uuid);
+    });
+    const first = q.runNow(job('same'));
+    q.cancel('same');
+    const retry = q.runNow(job('same'));
+    calls[0].resolve(fakeReport('stale'));
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(saved).toEqual([]);
+    expect(q.snapshot().states.get('same')).toBe('analyzing');
+    calls[1].resolve(fakeReport('fresh'));
+    await expect(retry).resolves.toMatchObject({ headers: { id: 'fresh' } });
+    expect(saved).toEqual(['same']);
+  });
+
+  it('does not restart a completed analysis during an asynchronous cache write', async () => {
+    const { calls, fn } = fakeAnalyzer();
+    let finishSave!: () => void;
+    const q = new AnalysisQueue(fn, () => new Promise(resolve => { finishSave = resolve; }));
+    q.enqueue([job('bg')]);
+    calls[0].resolve(fakeReport('bg'));
+    await tick();
+    const foreground = q.runNow(job('fg', false));
+    finishSave();
+    await tick();
+    calls[1].resolve(fakeReport('fg'));
+    await foreground;
+    expect(calls).toHaveLength(2);
+    expect(q.snapshot().active).toBeNull();
   });
 
   it('a failed game is marked and the queue keeps going', async () => {

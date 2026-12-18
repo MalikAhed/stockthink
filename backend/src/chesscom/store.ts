@@ -18,7 +18,10 @@ interface CachedReport {
   report: AnnotatedReport;
 }
 
-export const reportKey = (uuid: string, tier: Tier): string => `${uuid}:${tier}`;
+// The second generation stores legal reply lines and corrected terminal scores.
+// Incompatible entries age out through the ordinary size-based eviction policy.
+const REPORT_VERSION = 'v2:';
+export const reportKey = (uuid: string, tier: Tier): string => `${REPORT_VERSION}${uuid}:${tier}`;
 
 const memory = new Map<string, CachedReport>();
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -85,7 +88,7 @@ export async function cachedKeys(): Promise<Set<string>> {
   const db = await openDb();
   if (!db) return new Set(memory.keys());
   const keys = await request<IDBValidKey[]>(db, 'readonly', s => s.getAllKeys());
-  return new Set((keys ?? []).map(String));
+  return new Set((keys ?? []).map(String).filter(key => key.startsWith(REPORT_VERSION)));
 }
 
 function pruneMemory(): void {

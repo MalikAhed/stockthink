@@ -89,7 +89,7 @@ describe('buildWalkthrough', () => {
     expect(steps[1].caption).not.toContain('pinning');
   });
 
-  it('intro carries the machine-verified WHY (forced mate)', () => {
+  it('a PV containing a cooperative mate does not prove forced mate', () => {
     const steps = buildWalkthrough(
       chip({
         fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3',
@@ -98,7 +98,8 @@ describe('buildWalkthrough', () => {
       }),
       'd4',
     );
-    expect(steps[0].caption).toContain('it forces checkmate');
+    expect(steps[0].caption).toContain('this line ends in checkmate');
+    expect(steps[0].caption).not.toContain('forces');
   });
 
   it('truncates at an illegal pv move instead of guessing', () => {

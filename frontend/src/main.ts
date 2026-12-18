@@ -2,7 +2,9 @@
  * StockThink app shell: input → progress → review screens.
  */
 import 'chessground/assets/chessground.base.css';
-import './style.css'; // includes chess.com green board + Neo piece theme
+import 'chessground/assets/chessground.cburnett.css';
+import './style.css';
+import { setupExample } from './ui/example';
 
 import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
@@ -10,15 +12,15 @@ import type { DrawShape } from 'chessground/draw';
 import type { Key } from 'chessground/types';
 import { Chess, normalizeMove } from 'chessops/chess';
 import { chessgroundDests } from 'chessops/compat';
-import { parseFen } from 'chessops/fen';
+import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
-import { parseSquare } from 'chessops/util';
+import { parseSquare, parseUci } from 'chessops/util';
 import type { AnnotatedMove, AnnotatedReport, Tier } from '@backend/analyze';
 import { winPercent } from '@backend/analysis/winprob';
 import type { CcGame } from '@backend/chesscom/api';
 import { analysisQueue, type QueueJob } from '@backend/chesscom/queue';
-import { getReport } from '@backend/chesscom/store';
+import { getReport, reportKey } from '@backend/chesscom/store';
 import type { VariationChip } from '@backend/compose/compose';
 import { disposeLive, liveMoveReport, seedLiveAnalysis } from '@backend/live';
 import { initChesscomTab, refreshCached } from './ui/chesscom';
@@ -62,51 +64,36 @@ let liveToken = 0; // stale-search guard: bumped whenever the user navigates
 
 /* ---------------------------------------------------------- screens --- */
 const screens = {
-  home: () => $('#screen-home'),
   input: () => $('#screen-input'),
   progress: () => $('#screen-progress'),
   review: () => $('#screen-review'),
 };
 
 function show(name: keyof typeof screens): void {
-  // leaving the review dissolves an open Spotlight (no focus-mode bleed)
-  if (name !== 'review' && spotlight) {
+  if (name !== 'progress') fgSeq++;
+  if (name !== 'progress' && foregroundJobId) {
+    analysisQueue.cancel(foregroundJobId);
+    foregroundJobId = null;
+  }
+  if (name !== 'review') {
+    clearPreview();
+    exitExplore();
+    disposeLive();
     spotlight = null;
     document.body.classList.remove('focus-mode');
   }
   for (const [key, get] of Object.entries(screens))
     get().classList.toggle('hidden', key !== name);
-  // one knight tours wherever it's needed: progress screen or home hero
-  if (name === 'progress') startLoader($('#loader-board'), $('#progress-quip'));
-  else if (name === 'home') startLoader($('#home-board'));
+  if (name === 'progress') startLoader($('#loader-board'));
   else stopLoader();
-  // topbar nav state ("Game Review" stays lit while its analysis runs)
-  const navFor = name === 'progress' ? 'input' : name;
-  for (const nav of ['home', 'input', 'review'])
-    $(`#nav-${nav}`).classList.toggle('active', nav === navFor);
-  if (name === 'home') renderHome();
-}
-
-/** Home: hero + entry cards + a resume card when a review is open. */
-function renderHome(): void {
-  const el = $('#home-continue');
-  if (!report) {
-    el.innerHTML = '';
-    return;
+  for (const nav of ['input', 'review']) {
+    const active = nav === (name === 'progress' ? 'input' : name);
+    const item = $(`#nav-${nav}`);
+    item.classList.toggle('active', active);
+    if (active) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
   }
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  // "?" is the PGN placeholder for an unknown player — don't show it
-  const name = (h: string | undefined): string | null => (h && h !== '?' ? h : null);
-  const w = name(report.headers.White);
-  const b = name(report.headers.Black);
-  const who = w || b ? ` — <b>${esc(w ?? 'White')}</b> vs <b>${esc(b ?? 'Black')}</b>` : '';
-  el.innerHTML = `
-    <button class="home-continue" id="home-resume">
-      <span class="home-continue-dot"></span>
-      <span class="home-continue-text">Continue your review${who}</span>
-      <span class="home-go">Resume →</span>
-    </button>`;
-  $('#home-resume').addEventListener('click', () => show('review'));
+  window.scrollTo(0, 0);
 }
 
 /* ----------------------------------------------------------- analyze --- */
@@ -144,6 +131,7 @@ async function runForeground(job: QueueJob, sub: string | null): Promise<Annotat
   foregroundJobId = job.id;
   try {
     const r = await analysisQueue.runNow(job, (done, total) => {
+      if (seq !== fgSeq) return;
       const pct = `${Math.round((done / total) * 100)}%`;
       $('#progress-fill').style.width = pct;
       $('#progress-pct').textContent = pct;
@@ -158,8 +146,8 @@ async function runForeground(job: QueueJob, sub: string | null): Promise<Annotat
   }
 }
 
-async function startAnalysis(): Promise<void> {
-  const pgn = ($('#pgn-input') as HTMLTextAreaElement).value.trim();
+async function startAnalysis(example?: string): Promise<void> {
+  const pgn = example ?? ($('#pgn-input') as HTMLTextAreaElement).value.trim();
   const errEl = $('#input-error');
   errEl.classList.add('hidden');
   if (!pgn) {
@@ -183,13 +171,15 @@ async function startAnalysis(): Promise<void> {
 /** A game picked from the chess.com list: cached → instant, else analyze now. */
 async function reviewCcGame(game: CcGame): Promise<void> {
   const tier = currentTier();
+  const request = ++fgSeq;
   const cached = await getReport(game.uuid, tier);
+  if (request !== fgSeq || screens.input().classList.contains('hidden') || tier !== currentTier()) return;
   if (cached) return openReport(cached);
   const label = `${game.white.username} vs ${game.black.username}`;
   const tc = game.timeClass ? ` · ${game.timeClass.charAt(0).toUpperCase()}${game.timeClass.slice(1)}` : '';
   try {
     const r = await runForeground(
-      { id: game.uuid, pgn: game.pgn, tier, label, cacheUuid: game.uuid },
+      { id: reportKey(game.uuid, tier), pgn: game.pgn, tier, label, cacheUuid: game.uuid },
       `${label}${tc}`,
     );
     if (r) openReport(r);
@@ -197,13 +187,21 @@ async function reviewCcGame(game: CcGame): Promise<void> {
     // cancelled or failed — back to the list (a failed row wears its chip)
     show('input');
     setTab('cc');
-    if (!isAbortError(e)) void refreshCached();
+    if (!isAbortError(e)) {
+      $('#input-error').textContent = e instanceof Error ? e.message : 'Could not review this game.';
+      $('#input-error').classList.remove('hidden');
+      void refreshCached();
+    }
   }
 }
 
 /* ------------------------------------------------------------ review --- */
 function initReview(): void {
   const r = report!;
+  clearPreview();
+  exitExplore();
+  disposeLive();
+  board?.destroy();
   show('review');
   ply = 0;
   orientation = 'white';
@@ -211,17 +209,33 @@ function initReview(): void {
   exploreLine = [];
   exploreThinking = false;
   renderDeepReview($('#deep-review'), r, imported => {
+    if (report !== r) return;
     aiComments = imported;
     render();
   });
   board = Chessground($('#board'), {
     fen: r.initialFen,
     coordinates: true,
+    animation: { enabled: !matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 150 },
     movable: { free: false, color: undefined, events: { after: onUserMove } },
     draggable: { enabled: true },
     selectable: { enabled: true },
-    drawable: { enabled: false, visible: true },
+    drawable: {
+      enabled: false, visible: true,
+      brushes: {
+        green: { key: 'best', color: '#28374c', opacity: 0.82, lineWidth: 10 },
+        yellow: { key: 'reply', color: '#ba452c', opacity: 0.86, lineWidth: 10 },
+        red: { key: 'red', color: '#ae272c', opacity: 0.85, lineWidth: 10 },
+        blue: { key: 'blue', color: '#486ebc', opacity: 0.85, lineWidth: 10 },
+      },
+    },
   });
+  renderSummary($('#summary'), r);
+  const swing = r.moves.reduce((a, b) => b.winDrop > a.winDrop ? b : a);
+  const jump = $('#turning-point');
+  jump.classList.toggle('hidden', swing.winDrop < 5);
+  jump.textContent = `Biggest swing · ${swing.moveNumber}${swing.color === 'white' ? '.' : '…'} ${swing.san} →`;
+  jump.onclick = () => seek(swing.ply);
   render();
 }
 
@@ -247,6 +261,27 @@ function seedFromReport(fen: string): void {
   });
 }
 
+// Preserve the newly played position while Stockfish searches. Rendering
+// the original report here would make the piece jump back to its old square.
+function showTrialMove(pos: Chess, move: NormalMove): void {
+  pos.play(move);
+  board?.set({
+    fen: makeFen(pos.toSetup()),
+    turnColor: pos.turn,
+    check: pos.isCheck() ? pos.turn : false,
+    movable: { color: undefined, dests: new Map() },
+  });
+  board?.setAutoShapes([]);
+  renderPlayerBars();
+}
+
+function showTrialFailure(): void {
+  const message = document.createElement('p');
+  message.className = 'error';
+  message.textContent = 'Stockfish could not evaluate this move. Try again or return to the game.';
+  $('#coach').append(message);
+}
+
 /** User dropped a piece: run the move through the normal analysis pipeline. */
 function onUserMove(orig: Key, dest: Key): void {
   if (!report || exploreThinking) return;
@@ -265,7 +300,7 @@ function onUserMove(orig: Key, dest: Key): void {
   const san = makeSan(pos, move);
   const token = ++liveToken;
   exploreThinking = true;
-  render();
+  showTrialMove(pos, move);
   renderCoachThinking($('#coach'), san);
 
   seedFromReport(fenBefore);
@@ -281,6 +316,7 @@ function onUserMove(orig: Key, dest: Key): void {
       if (token !== liveToken) return;
       exploreThinking = false;
       render();
+      showTrialFailure();
     });
 }
 
@@ -337,6 +373,7 @@ function setEvalBar(ev: { cp?: number; mate?: number }, win: number): void {
 }
 
 function renderSpotlight(): void {
+  clearPreview();
   if (!board || !spotlight) return;
   const { steps, i, title, kind, chip } = spotlight;
   const step = steps[i];
@@ -346,6 +383,7 @@ function renderSpotlight(): void {
     fen: step.fen,
     lastMove: step.lastMove as Key[] | undefined,
     turnColor: pos.turn,
+    check: pos.isCheck() ? pos.turn : false,
     movable: {
       free: false,
       color: spotlight.thinking || pos.isEnd() ? undefined : pos.turn,
@@ -356,6 +394,7 @@ function renderSpotlight(): void {
     step.arrow ? [{ orig: step.arrow.orig as Key, dest: step.arrow.dest as Key, brush: step.arrow.brush }] : [],
   );
   if (chip.eval) setEvalBar(chip.eval, winPercent(chip.eval));
+  renderPlayerBars();
   renderSpotlightCard($('#coach'), title, kind, steps, i, {
     go: n => {
       if (!spotlight) return;
@@ -390,8 +429,9 @@ function onSpotlightMove(orig: Key, dest: Key): void {
   const san = makeSan(pos, move);
   const token = ++liveToken;
   spotlight.thinking = true;
+  showTrialMove(pos, move);
   renderTryCard($('#coach'), null, san, { undo: () => {}, back: backToLine });
-  const plyIndex = ply + spotlight.i + spotlight.tryLine.length + 1;
+  const plyIndex = ply + exploreLine.length + spotlight.i + spotlight.tryLine.length + (spotlight.kind === 'best' ? 0 : 1);
   void liveMoveReport(fenBefore, move, plyIndex)
     .then(m => {
       if (!spotlight || token !== liveToken) return;
@@ -403,6 +443,7 @@ function onSpotlightMove(orig: Key, dest: Key): void {
       if (!spotlight || token !== liveToken) return;
       spotlight.thinking = false;
       renderSpotView();
+      showTrialFailure();
     });
 }
 
@@ -431,6 +472,7 @@ function undoTryMove(): void {
 
 /** Try mode: user's own move on the board, rated — visually distinct card. */
 function renderSpotTry(): void {
+  clearPreview();
   if (!board || !spotlight) return;
   const m = spotlight.tryLine[spotlight.tryLine.length - 1];
   const pos = Chess.fromSetup(parseFen(m.fenAfter).unwrap()).unwrap();
@@ -439,6 +481,7 @@ function renderSpotTry(): void {
     fen: m.fenAfter,
     lastMove: [from, to],
     turnColor: pos.turn,
+    check: pos.isCheck() ? pos.turn : false,
     movable: {
       free: false,
       color: spotlight.thinking || pos.isEnd() ? undefined : pos.turn,
@@ -449,6 +492,7 @@ function renderSpotTry(): void {
     { orig: to, customSvg: { html: badgeSvg(m.classification), center: 'orig' } },
   ]);
   setEvalBar(m.evalAfter, m.winPercentAfter);
+  renderPlayerBars();
   renderTryCard($('#coach'), m, m.san, { undo: undoTryMove, back: backToLine });
   attachPreviews($('#coach'), startPreview, endPreview);
 }
@@ -459,23 +503,32 @@ function startPreview(fen: string, uci: string): void {
   if (!board || exploreThinking || spotlight?.thinking) return;
   previewing = true;
   if (previewTimer !== null) clearTimeout(previewTimer);
-  board.set({ fen, lastMove: undefined, movable: { color: undefined } });
+  board.set({ fen, check: false, lastMove: undefined, movable: { color: undefined } });
   board.setAutoShapes([
     { orig: uci.slice(0, 2) as Key, dest: uci.slice(2, 4) as Key, brush: 'green' },
   ]);
   // a beat to read the arrow, then the move plays itself
   previewTimer = setTimeout(() => {
-    board?.move(uci.slice(0, 2) as Key, uci.slice(2, 4) as Key);
+    // Replay the full position so en passant, castling and promotions are visible.
+    const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+    const move = parseUci(uci);
+    if (!move || !pos.isLegal(move)) return;
+    pos.play(move);
+    board?.set({ fen: makeFen(pos.toSetup()), check: pos.isCheck() ? pos.turn : false });
   }, 380);
 }
 
-function endPreview(): void {
+function clearPreview(): void {
   if (previewTimer !== null) {
     clearTimeout(previewTimer);
     previewTimer = null;
   }
-  if (!previewing) return;
   previewing = false;
+}
+
+function endPreview(): void {
+  if (!previewing) return;
+  clearPreview();
   if (spotlight) renderSpotView();
   else renderBoardOnly();
 }
@@ -494,18 +547,22 @@ function renderBoardOnly(): void {
   const live = exploreLine.length > 0;
   const m = live ? exploreLine[exploreLine.length - 1] : ply > 0 ? r.moves[ply - 1] : null;
 
-  // board + best-move arrow (when the played move lost ≥5 win%) + badge
+  // Show threats from the position currently on screen.
   const shapes: DrawShape[] = [];
   let lastMove: Key[] | undefined;
   if (m) {
     const [from, to] = displaySquares(m);
     lastMove = [from, to];
-    if (m.winDrop >= 5 && m.bestUci && !m.wasBest)
-      shapes.push({
-        orig: m.bestUci.slice(0, 2) as Key,
-        dest: m.bestUci.slice(2, 4) as Key,
-        brush: 'green',
-      });
+    // A best-move arrow belongs on the pre-move board in the walkthrough.
+    // On the actual board show only the opponent's legal reply.
+    const reply = m.replyLine?.uciPv[0];
+    if (m.winDrop >= 5 && reply && !m.wasBest) {
+      const san = m.replyLine!.sanPv[0];
+      const dest = san.startsWith('O-O')
+        ? (san.startsWith('O-O-O') ? 'c' : 'g') + reply[1]
+        : reply.slice(2, 4);
+      shapes.push({ orig: reply.slice(0, 2) as Key, dest: dest as Key, brush: 'yellow' });
+    }
     shapes.push({ orig: to, customSvg: { html: badgeSvg(m.classification), center: 'orig' } });
   }
 
@@ -518,6 +575,7 @@ function renderBoardOnly(): void {
     lastMove,
     orientation,
     turnColor: pos.turn,
+    check: pos.isCheck() ? pos.turn : false,
     movable: { free: false, color: movableColor, dests: chessgroundDests(pos) },
   });
   board.setAutoShapes(shapes);
@@ -527,6 +585,7 @@ function renderBoardOnly(): void {
 }
 
 function render(): void {
+  clearPreview();
   const r = report!;
   if (!r.moves.length || !board) return;
   if (spotlight) {
@@ -539,7 +598,6 @@ function render(): void {
   renderBoardOnly();
 
   // panels (move list & graph stay anchored to the game while exploring)
-  renderSummary($('#summary'), r);
   renderCoach(
     $('#coach'),
     r,
@@ -570,15 +628,15 @@ function renderPlayerBars(): void {
        <span class="player-name">${esc(name)}</span>
        <span class="elo">${elo ? `(${esc(elo)})` : ''}</span>
      </div>`;
-  const white = strip(h.White ?? 'White', h.WhiteElo);
-  const black = strip(h.Black ?? 'Black', h.BlackElo);
+  const white = strip(h.White && h.White !== '?' ? h.White : 'White', h.WhiteElo);
+  const black = strip(h.Black && h.Black !== '?' ? h.Black : 'Black', h.BlackElo);
   const top = $('#player-top');
   const bottom = $('#player-bottom');
   top.innerHTML = orientation === 'white' ? black : white;
   bottom.innerHTML = orientation === 'white' ? white : black;
-  // green side-bar marks the player to move (chess.com active strip)
-  const toMove: 'white' | 'black' = ply < r.moves.length ? r.moves[ply].color : 'white';
-  top.classList.toggle('active', toMove !== orientation);
+  const toMove = board?.state.movable.color;
+  top.classList.toggle('active', !!toMove && toMove !== orientation);
+  $('#eval-bar').classList.toggle('flipped', orientation === 'black');
   bottom.classList.toggle('active', toMove === orientation);
 }
 
@@ -591,6 +649,9 @@ function seek(p: number): void {
 
 /* ------------------------------------------------------------ wiring --- */
 function setTab(tab: 'pgn' | 'cc'): void {
+  if (screens.progress().classList.contains('hidden')) fgSeq++;
+  $('#input-error').classList.add('hidden');
+  $('#pgn-actions').classList.toggle('hidden', tab !== 'pgn');
   $('#tab-pgn').classList.toggle('hidden', tab !== 'pgn');
   $('#tab-cc').classList.toggle('hidden', tab !== 'cc');
   $('#tab-btn-pgn').classList.toggle('active', tab === 'pgn');
@@ -598,23 +659,38 @@ function setTab(tab: 'pgn' | 'cc'): void {
   $('#tab-btn-pgn').setAttribute('aria-selected', String(tab === 'pgn'));
   $('#tab-btn-cc').setAttribute('aria-selected', String(tab === 'cc'));
 }
+$('.input-tabs').addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  const tab = $('#tab-pgn').classList.contains('hidden') ? 'pgn' : 'cc';
+  setTab(tab);
+  $(`#tab-btn-${tab}`).focus();
+});
 $('#tab-btn-pgn').addEventListener('click', () => setTab('pgn'));
 $('#tab-btn-cc').addEventListener('click', () => setTab('cc'));
 
-// topbar navigation + home entry cards
-$('#nav-brand').addEventListener('click', () => show('home'));
-$('#nav-home').addEventListener('click', () => show('home'));
 $('#nav-input').addEventListener('click', () => show('input'));
 $('#nav-review').addEventListener('click', () => {
-  if (report) show('review');
+  if (!report) return;
+  show('review');
+  render();
 });
-$('#home-pgn').addEventListener('click', () => {
-  show('input');
-  setTab('pgn');
-});
-$('#home-cc').addEventListener('click', () => {
-  show('input');
-  setTab('cc');
+setupExample(pgn => void startAnalysis(pgn));
+const fileInput = $<HTMLInputElement>('#pgn-file');
+$('#choose-file').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!file) return;
+  const field = $<HTMLTextAreaElement>('#pgn-input');
+  const err = $('#input-error');
+  try {
+    if (file.size > 1_000_000) throw new Error('Choose a single game under 1 MB.');
+    field.value = await file.text();
+    err.classList.add('hidden');
+  } catch (error) {
+    err.textContent = error instanceof Error ? error.message : 'Could not read this file.';
+    err.classList.remove('hidden');
+  }
 });
 
 initChesscomTab($('#tab-cc'), {
@@ -654,6 +730,8 @@ $('#btn-flip').addEventListener('click', () => {
   render();
 });
 $('#btn-new').addEventListener('click', () => {
+  board?.destroy();
+  board = null;
   report = null;
   spotlight = null;
   document.body.classList.remove('focus-mode');
@@ -663,11 +741,13 @@ $('#btn-new').addEventListener('click', () => {
   show('input');
 });
 
-show('home'); // boot: land on the home screen (starts its knight)
+show('input');
 
 document.addEventListener('keydown', e => {
   if (!report || screens.review().classList.contains('hidden')) return;
-  if (e.target instanceof HTMLTextAreaElement) return;
+  if (e.target instanceof HTMLElement && e.target.matches('textarea, input, select, [contenteditable]')) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
   if (spotlight) {
     // try mode first: ← undoes, Esc returns to the line
     if (spotlight.tryLine.length || spotlight.thinking) {

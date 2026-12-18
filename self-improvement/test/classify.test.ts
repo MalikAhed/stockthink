@@ -34,7 +34,7 @@ const move = (over: Partial<MoveReport>): MoveReport =>
 
 describe('classifyMove ladder', () => {
   it.each([
-    [0, 'best'],
+    [0, 'excellent'],
     [1.5, 'excellent'],
     [4, 'good'],
     [8, 'inaccuracy'],
@@ -48,8 +48,9 @@ describe('classifyMove ladder', () => {
 });
 
 describe('classifyMove special classes', () => {
-  it('book beats everything', () => {
-    expect(classifyMove(move({ winDrop: 30 }), true)).toBe('book');
+  it('names sound opening moves but does not mask a blunder in a known trap', () => {
+    expect(classifyMove(move({ winDrop: 1, wasBest: false }), true)).toBe('book');
+    expect(classifyMove(move({ winDrop: 30, wasBest: false }), true)).toBe('blunder');
   });
 
   it('forced fact wins', () => {

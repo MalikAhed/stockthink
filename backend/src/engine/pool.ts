@@ -1,7 +1,6 @@
 /**
- * Engine pool: N single-threaded Stockfish instances, each analyzing one
- * position at a time. This is the freechess parallelization pattern — no
- * SharedArrayBuffer / COOP / COEP needed, so it works on plain GitHub Pages.
+ * Independent, single-threaded Stockfish workers. Each worker claims the
+ * next position when it finishes, with no shared-memory requirements.
  */
 import {
   Engine,
@@ -28,48 +27,74 @@ export class EnginePool {
     makeTransport: () => UciTransport,
     size: number,
     opts: EngineOptions = {},
+    signal?: AbortSignal,
   ): Promise<EnginePool> {
+    if (!Number.isInteger(size) || size < 1) throw new RangeError('Invalid worker count');
+    signal?.throwIfAborted();
     const pool = new EnginePool();
-    pool.engines = Array.from({ length: size }, () => new Engine(makeTransport(), opts));
-    await Promise.all(pool.engines.map(e => e.init()));
-    return pool;
+    const abort = () => pool.dispose();
+    signal?.addEventListener('abort', abort);
+    try {
+      for (let i = 0; i < size; i++) pool.engines.push(new Engine(makeTransport(), opts));
+      await Promise.all(pool.engines.map(e => e.init()));
+      signal?.throwIfAborted();
+      return pool;
+    } catch (error) {
+      // A failed worker must not strand the rest of a partially built pool.
+      pool.dispose();
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
   }
 
-  /** Suggested pool size for this device (browser context). */
+  /** Leave a core for rendering and limit WASM heaps on memory-constrained devices. */
   static suggestedSize(): number {
-    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 4) : 4;
-    return Math.max(1, Math.min(4, cores - 1));
+    const device = typeof navigator === 'undefined'
+      ? undefined
+      : navigator as Navigator & { deviceMemory?: number };
+    const cores = device?.hardwareConcurrency ?? 4;
+    const memory = device?.deviceMemory;
+    const cap = memory !== undefined && memory <= 2 ? 1 : 2;
+    return Math.max(1, Math.min(cap, cores - 1));
   }
 
-  /**
-   * Analyze every FEN; resolves with results in input order.
-   * Positions are handed to the next free engine (work stealing).
-   * An aborted signal stops handing out new positions; in-flight searches
-   * finish first (seconds), then the call rejects with an AbortError.
-   */
+  /** Results stay in input order. Aborting terminates this pool immediately. */
   async analyzeAll(
     fens: string[],
     limits: SearchLimits,
     onProgress?: (p: PoolProgress) => void,
     signal?: AbortSignal,
   ): Promise<PositionAnalysis[]> {
+    signal?.throwIfAborted();
+    if (!this.engines.length) throw new Error('Engine pool is disposed');
     const results: PositionAnalysis[] = new Array(fens.length);
     let next = 0;
     let done = 0;
-
+    const abort = () => this.dispose();
+    signal?.addEventListener('abort', abort);
     const runOn = async (engine: Engine): Promise<void> => {
-      while (next < fens.length && !signal?.aborted) {
+      while (next < fens.length) {
+        signal?.throwIfAborted();
         const index = next++;
         const analysis = await engine.analyze(fens[index], limits);
+        signal?.throwIfAborted();
         results[index] = analysis;
         done++;
         onProgress?.({ done, total: fens.length, index, analysis });
       }
     };
 
-    await Promise.all(this.engines.map(runOn));
-    if (signal?.aborted) throw new DOMException('Analysis aborted', 'AbortError');
-    return results;
+    try {
+      await Promise.all(this.engines.map(runOn));
+      signal?.throwIfAborted();
+      return results;
+    } catch (error) {
+      this.dispose();
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
   }
 
   dispose(): void {

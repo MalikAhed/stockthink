@@ -3,7 +3,7 @@
  * modes (the caller must always be able to keep the Mode A baseline).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateViaApi, getStoredKey, storeKey } from '@backend/llm/providers';
+import { generateViaApi } from '@backend/llm/providers';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -26,6 +26,7 @@ describe('generateViaApi', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const out = await generateViaApi('PROMPT', 'sk-test', () => {});
+    expect(store.size).toBe(0);
     expect(out).toBe('{"comments":[]}');
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.anthropic.com/v1/messages');
@@ -39,14 +40,5 @@ describe('generateViaApi', () => {
     expect(await generateViaApi('p', 'bad-key', () => {})).toBeNull();
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     expect(await generateViaApi('p', 'k', () => {})).toBeNull();
-  });
-});
-
-describe('key storage', () => {
-  it('stores, reads, and clears the key', () => {
-    storeKey('sk-abc');
-    expect(getStoredKey()).toBe('sk-abc');
-    storeKey('');
-    expect(getStoredKey()).toBe('');
   });
 });

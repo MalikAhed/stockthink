@@ -38,6 +38,15 @@ describe('parseGame', () => {
     expect(g.plies[0].san).toBe('Kg8');
   });
 
+  it('preserves move numbers when a custom game begins with Black', () => {
+    const game = parseGame('[FEN "7k/R7/6K1/8/8/8/8/8 b - - 0 27"]\n\n27... Kg8 28. Ra8+');
+    expect(game.plies.map(m => [m.moveNumber, m.color])).toEqual([[27, 'black'], [28, 'white']]);
+  });
+
+  it('rejects variants the bundled engine cannot evaluate', () => {
+    expect(() => parseGame('[Variant "Atomic"]\n\n1. e4')).toThrow(/standard chess/);
+  });
+
   it('computes the EPD after each move', () => {
     const g = parseGame('1. e4');
     expect(g.plies[0].epdAfter).toBe('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -');

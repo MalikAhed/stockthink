@@ -1,8 +1,4 @@
-/**
- * Slim game report: parsed game + engine analyses → per-move evals, win%,
- * accuracy, ACPL. Classification & commentary were removed pending the
- * analysis-system redesign (see self-improvement/docs/ — research-first rebuild).
- */
+/** Replays engine lines on the board before classifying and explaining each ply. */
 import type { PositionAnalysis } from '../engine/engine';
 import type { ParsedGame, Ply } from './pgn';
 import {
@@ -20,6 +16,7 @@ import { annotateMove } from '../concepts/annotate';
 import type { Fact } from '../concepts/facts';
 import { classificationScore, classifyMove, type Classification } from './classify';
 import { openingBook } from './openings';
+import { reconcileMate } from './refine';
 
 export interface EngineLineReport {
   /** White-POV eval of this line. */
@@ -42,6 +39,9 @@ export interface MoveReport extends Ply {
   wasBest: boolean;
   /** Top engine lines (MultiPV) from the position before the move. */
   lines: EngineLineReport[];
+  /** First legal engine variation after the played move, omitted at game end. */
+  replyLine?: EngineLineReport;
+  verification?: PositionAnalysis['verification'];
   /** Stage-2 typed facts (concept annotator), priority-sorted. */
   facts: Fact[];
   classification: Classification;
@@ -53,8 +53,6 @@ export interface PlayerSummary {
   accuracy: number;
   /** Average centipawn loss (mate ≈ ±1000, per-move loss capped at 1000). */
   acpl: number;
-  /** Chesskit formula: 3100·e^(−0.01·acpl). */
-  estimatedElo: number;
   counts: Record<Classification, number>;
 }
 
@@ -81,30 +79,50 @@ export function buildMoveReport(
   ply: Ply,
   before: PositionAnalysis,
   after: PositionAnalysis | undefined,
-  book: Map<string, { name: string }>,
+  book: Map<string, { name: string }> = openingBook(),
   /** Deep-book override (lichess masters explorer) — EPD map is the fallback. */
   inMasterBook = false,
 ): MoveReport {
   const pos = Chess.fromSetup(parseFen(ply.fenBefore).unwrap()).unwrap();
-  const lines = before.lines.map(line => sanifyLine(pos, line.eval, line.pvUci));
-  // engine layer already normalizes evals to white POV
-  const evalBefore = before.lines[0].eval;
-  // terminal positions (mate/stalemate) have no lines — carry the eval over
-  const evalAfter = after?.lines.length ? after.lines[0].eval : evalBefore;
-  const bestUci = before.lines[0]?.pvUci[0] ?? null;
-  const winDrop = winPercentDrop(ply.color, evalBefore, evalAfter);
+  if (ply.fenBefore !== before.fen || (after && ply.fenAfter !== after.fen))
+    throw new Error(`Mismatched engine position at move ${ply.moveNumber}`);
   const played = parseUci(ply.uci) as NormalMove | undefined;
-  const facts =
-    played && pos.isLegal(played)
-      ? annotateMove(pos, played, {
-          evalBefore,
-          evalAfter,
-          winDrop,
-          bestUci,
-          lines: before.lines.map(l => ({ eval: l.eval, pvUci: l.pvUci })),
-          replyPv: after?.lines[0]?.pvUci,
-        })
-      : [];
+  if (!played || !pos.isLegal(played)) throw new Error(`Illegal move: ${ply.uci}`);
+  const next = pos.clone();
+  next.play(played);
+
+  const lines = before.lines.map(line => sanifyLine(pos, line.eval, line.pvUci));
+  const bestUci = lines[0]?.uciPv[0];
+  if (!bestUci) throw new Error(`No legal principal variation before ${ply.san}`);
+  const evalBefore = lines[0].eval;
+  const wasBest = bestUci === ply.uci;
+  const reply = after?.lines[0];
+  let replyLine: EngineLineReport | undefined;
+  let evalAfter: EvalScore;
+  if (next.isCheckmate()) {
+    // The signed mate-in-one score names the winner. UCI "mate 0" loses that sign.
+    evalAfter = { mate: ply.color === 'white' ? 1 : -1 };
+  } else if (next.isStalemate() || next.isInsufficientMaterial()) {
+    evalAfter = { cp: 0 };
+  } else {
+    if (!reply) throw new Error(`Missing engine analysis after ${ply.san}`);
+    replyLine = sanifyLine(next, reply.eval, reply.pvUci);
+    if (!replyLine.uciPv.length) throw new Error(`No legal reply after ${ply.san}`);
+    evalAfter = reply.eval;
+  }
+
+  // Two independent searches can disagree on the same continuation. Do not
+  // penalize a player for following the top move in the reference search.
+  const winDrop = wasBest ? 0 : winPercentDrop(ply.color, evalBefore, evalAfter);
+  const legalLines = lines.filter(line => line.uciPv.length);
+  const facts = annotateMove(pos, played, {
+    evalBefore,
+    evalAfter,
+    winDrop,
+    bestUci,
+    lines: legalLines.map(l => ({ eval: l.eval, pvUci: l.uciPv })),
+    replyPv: replyLine?.uciPv,
+  });
   const m: MoveReport = {
     ...ply,
     evalBefore,
@@ -113,28 +131,62 @@ export function buildMoveReport(
     winDrop,
     accuracy: moveAccuracy(winDrop),
     bestUci,
-    bestSan: bestUci ? sanOf(pos, bestUci) : null,
-    wasBest: bestUci === ply.uci,
-    lines,
+    bestSan: lines[0].sanPv[0],
+    wasBest,
+    lines: legalLines,
+    replyLine,
+    verification: before.verification,
     facts,
-    classification: 'good' as Classification,
+    classification: 'good',
     openingName: book.get(ply.epdAfter)?.name ?? null,
   };
   m.classification = classifyMove(m, m.openingName !== null || inMasterBook);
   return m;
 }
 
+function* reviewPlies(
+  game: ParsedGame,
+  analyses: PositionAnalysis[],
+  masterBook?: Set<number>,
+): Generator<MoveReport> {
+  const book = openingBook();
+  // The same corrected position feeds both adjacent moves and the graph.
+  const positions = analyses.slice();
+  for (let i = game.plies.length - 1; i >= 0; i--)
+    positions[i] = reconcileMate(game.plies[i], positions[i], positions[i + 1]);
+  for (const [i, ply] of game.plies.entries())
+    yield buildMoveReport(ply, positions[i], positions[i + 1], book, masterBook?.has(i));
+}
+
 export function buildReport(
   game: ParsedGame,
   analyses: PositionAnalysis[],
-  /** Ply indices confirmed as book by the masters explorer (optional). */
-  masterBook: Set<number> = new Set(),
+  masterBook?: Set<number>,
 ): GameReport {
-  const book = openingBook();
-  const moves: MoveReport[] = game.plies.map((ply, i) =>
-    buildMoveReport(ply, analyses[i], analyses[i + 1], book, masterBook.has(i)),
-  );
+  return summarizeGame(game, [...reviewPlies(game, analyses, masterBook)]);
+}
 
+/** Leave time for input, painting and cancellation during expensive tactical annotation. */
+export async function buildInteractiveReport(
+  game: ParsedGame,
+  analyses: PositionAnalysis[],
+  signal?: AbortSignal,
+): Promise<GameReport> {
+  signal?.throwIfAborted();
+  const moves: MoveReport[] = [];
+  let started = performance.now();
+  for (const move of reviewPlies(game, analyses)) {
+    moves.push(move);
+    if (performance.now() - started >= 8) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      started = performance.now();
+    }
+  }
+  return summarizeGame(game, moves);
+}
+
+function summarizeGame(game: ParsedGame, moves: MoveReport[]): GameReport {
   return {
     headers: game.headers,
     moves,
@@ -147,14 +199,10 @@ export function buildReport(
 }
 
 function summarize(color: 'white' | 'black', moves: MoveReport[]): PlayerSummary {
-  // CAPS2-style game accuracy (chess.com): plain average of per-move
-  // classification scores — book/forced/best are perfect, errors cost by
-  // severity. Matches what users compare us against far better than the
-  // lichess weighted/harmonic formula did.
+  // StockThink's own classification average. It is not a Chess.com rating.
   let scoreSum = 0;
   let scoreMoves = 0;
   let cpLossSum = 0;
-  let cpLossMoves = 0;
   const counts = Object.fromEntries(
     (
       [
@@ -174,23 +222,16 @@ function summarize(color: 'white' | 'black', moves: MoveReport[]): PlayerSummary
       color === 'white'
         ? cpForAcpl(m.evalBefore) - cpForAcpl(m.evalAfter)
         : cpForAcpl(m.evalAfter) - cpForAcpl(m.evalBefore);
-    cpLossSum += Math.min(1000, Math.max(0, drop));
-    cpLossMoves++;
+    if (!m.wasBest) cpLossSum += Math.min(1000, Math.max(0, drop));
   }
 
-  const acpl = cpLossMoves ? cpLossSum / cpLossMoves : 0;
+  const acpl = scoreMoves ? cpLossSum / scoreMoves : 0;
   return {
     accuracy: scoreMoves ? Math.round((scoreSum / scoreMoves) * 1000) / 10 : 100,
     acpl: Math.round(acpl),
-    estimatedElo: Math.round(3100 * Math.exp(-0.01 * acpl)),
     counts,
   };
 }
-
-const sanOf = (pos: Chess, uci: string): string | null => {
-  const move = parseUci(uci);
-  return move ? makeSan(pos, move) : null;
-};
 
 function sanifyLine(pos: Chess, ev: EvalScore, pvUci: string[]): EngineLineReport {
   const probe = pos.clone();
@@ -202,5 +243,5 @@ function sanifyLine(pos: Chess, ev: EvalScore, pvUci: string[]): EngineLineRepor
     sanPv.push(makeSan(probe, move));
     probe.play(move);
   }
-  return { eval: ev, sanPv, uciPv };
+  return { eval: ev, sanPv, uciPv: uciPv.slice(0, sanPv.length) };
 }

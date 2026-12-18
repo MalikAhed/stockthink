@@ -5,6 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Engine, parseInfo } from '@backend/engine/engine';
+import { parseGame } from '@backend/analysis/pgn';
+import { buildReport } from '@backend/analysis/report';
+import { checksToVerify } from '@backend/analysis/refine';
 import { EnginePool } from '@backend/engine/pool';
 import { ChildProcessTransport, setupEngineFiles } from './helpers/transport';
 
@@ -49,6 +52,14 @@ describe('Engine (real Stockfish 18 WASM)', () => {
     expect(Math.abs(a.lines[0].eval.cp ?? 0)).toBeLessThan(120);
   }, 60_000);
 
+  it('reproduces a fixed-node result after an unrelated search on the same worker', async () => {
+    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const budget = { nodes: 30_000 };
+    const first = await engine.analyze(start, budget);
+    await engine.analyze('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', budget);
+    expect(await engine.analyze(start, budget)).toEqual(first);
+  }, 60_000);
+
   it('reports white POV mate for a back-rank mate in 1 (white to move)', async () => {
     const a = await engine.analyze('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', { depth: 12 });
     expect(a.lines[0].eval.mate).toBe(1);
@@ -69,6 +80,48 @@ describe('Engine (real Stockfish 18 WASM)', () => {
 });
 
 describe('EnginePool', () => {
+  it('finishes the example PGN even when the node cap reorders the last MultiPV slots', async () => {
+    const pool = await EnginePool.create(() => new ChildProcessTransport(enginePath), 1, {
+      multiPv: 3,
+      hashMb: 16,
+    });
+    try {
+      const game = parseGame('1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0');
+      const results = await pool.analyzeAll(game.fens, { nodes: 75_000 });
+      expect(results).toHaveLength(8);
+      expect(results[3].lines[0].pvUci[0]).toBe(results[3].bestmoveUci);
+      expect(results[6].lines[0].eval.mate).toBe(1);
+      expect(results[7].terminal).toBe(true);
+    } finally {
+      pool.dispose();
+    }
+  }, 60_000);
+
+  it('verifies a disputed check and rejects a line that walks into forced mate', async () => {
+    const game = parseGame('[FEN "4kb1r/p2r1ppp/4qn2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 2 15"]\n\n15. Bxd7+ Nxd7');
+    const pool = await EnginePool.create(() => new ChildProcessTransport(enginePath), 1, {
+      multiPv: 3,
+      hashMb: 16,
+    });
+    try {
+      const analyses = await pool.analyzeAll(game.fens, { nodes: 75_000 });
+      const indices = checksToVerify(game, analyses);
+      expect(indices).toEqual([0]);
+      const [verified] = await pool.analyzeAll([game.initialFen], { nodes: 200_000 });
+      analyses[0] = verified;
+      const [check, reply] = buildReport(game, analyses).moves;
+      expect(check.bestSan).toBe('Bxd7+');
+      expect(check.winDrop).toBe(0);
+      expect(check.replyLine?.sanPv[0]).toBe('Qxd7');
+      expect(reply.bestSan).toBe('Qxd7');
+      expect(reply.verification).toBe('forced-mate');
+      expect(reply.replyLine?.sanPv).toEqual(['Qb8+', 'Nxb8', 'Rd8#']);
+      expect(reply.facts).toContainEqual(expect.objectContaining({ kind: 'allows_mate', mateIn: 2 }));
+    } finally {
+      pool.dispose();
+    }
+  }, 60_000);
+
   it('analyzes multiple positions in input order across 2 engines', async () => {
     const pool = await EnginePool.create(() => new ChildProcessTransport(enginePath), 2, {
       multiPv: 2,

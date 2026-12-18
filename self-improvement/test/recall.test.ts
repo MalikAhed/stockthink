@@ -6,7 +6,7 @@
  * position BEFORE the opponent's setup move; `Moves[0]` is that setup move;
  * the tactic our detectors must fire on is `Moves[1]`.
  *
- * This harness MEASURES recall and persists it to improve/metrics.json; the
+ * This harness MEASURES recall and optionally persists it to improve/metrics.json; the
  * assertions only enforce a per-theme floor (ratcheted up as detectors
  * improve) so a regression fails the suite without demanding perfection.
  */
@@ -123,7 +123,9 @@ const themes = existsSync(FIXTURE_DIR)
   : [];
 
 describe('puzzle recall', () => {
-  it.skipIf(themes.length > 0)('fixtures missing — run self-improvement/scripts/puzzles/fetch-fixtures.mjs', () => {});
+  it('loads puzzle fixtures', () => {
+    expect(themes.length).toBeGreaterThan(0);
+  });
 
   for (const theme of themes) {
     const det = DETECTORS[theme];
@@ -163,7 +165,7 @@ describe('puzzle recall', () => {
     });
   }
 
-  it.skipIf(themes.length === 0)('persists metrics', () => {
+  if (process.env.RECORD_RECALL === '1') it('persists metrics', () => {
     const history: unknown[] = existsSync(METRICS_PATH)
       ? JSON.parse(readFileSync(METRICS_PATH, 'utf8'))
       : [];

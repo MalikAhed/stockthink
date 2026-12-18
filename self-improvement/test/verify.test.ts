@@ -36,6 +36,12 @@ describe('verifyComment', () => {
     expect(verifyComment('Stockfish shows mate.', WHITELIST).ok).toBe(false);
   });
 
+  it('rejects a false check or mate even when the move itself exists', () => {
+    for (const san of ['Nf3#', 'Qxd5#', 'e4+', 'O-O#'])
+      expect(verifyComment(san, WHITELIST).ok).toBe(false);
+    expect(verifyComment('Qxd5', WHITELIST).ok).toBe(true);
+  });
+
   it('accepts castling notation', () => {
     expect(verifyComment('O-O tucks the king away.', WHITELIST).ok).toBe(true);
   });

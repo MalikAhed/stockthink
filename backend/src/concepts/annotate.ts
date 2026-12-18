@@ -14,6 +14,7 @@ import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, makeUci, opposite, parseUci } from 'chessops/util';
 import type { EvalScore } from '../analysis/winprob';
 import { winPercent } from '../analysis/winprob';
+import { avoidsMate, doubleAttack, sacrificeMate } from './continuation';
 import { attackersTo, attacks, isInBadSpot, PIECE_VALUES } from './board';
 import {
   blocksCheck,
@@ -34,6 +35,7 @@ import type { Fact, MissedIdea, PieceOn, SanMove } from './facts';
 import { factPriority, sortFacts } from './facts';
 import type { PinFound } from './primitives';
 import {
+  cheapestLegalCapture,
   effectiveDefenders,
   givesDiscoveredCheck,
   materialDiff,
@@ -99,7 +101,6 @@ const mateFor = (mover: 'white' | 'black', ev: EvalScore): number | null => {
 const mateAgainst = (mover: 'white' | 'black', ev: EvalScore): number | null =>
   mateFor(opposite(mover), ev);
 
-/** Cheapest legal capture onto `square`, for hang rendering. */
 /** Legal moves by the side to move that give check (GM-6 prophylaxis gate). */
 function checkingMoves(pos: Chess): number {
   let n = 0;
@@ -151,20 +152,6 @@ function opensLinesTowardKing(before: Chess, mover: Color, pvUci: string[] | und
     end.play(m);
   }
   return sliderKingZonePressure(end, mover) > sliderKingZonePressure(before, mover);
-}
-
-function cheapestCapture(pos: Chess, square: Square): NormalMove | null {
-  let best: NormalMove | null = null;
-  let bestValue = Infinity;
-  for (const [from, dests] of pos.allDests()) {
-    if (!dests.has(square)) continue;
-    const v = PIECE_VALUES[pos.board.get(from)!.role];
-    if (v < bestValue) {
-      bestValue = v;
-      best = { from, to: square };
-    }
-  }
-  return best;
 }
 
 /**
@@ -304,13 +291,8 @@ function tempoConfirmed(
  * idea (mate threat / winning a piece / fork / significant pin) that was NOT
  * already available before the move, the two moves are explained as one plan.
  */
-function preparedIdea(before: Chess, move: NormalMove, ctx: AnnotateContext): Fact | null {
+function preparedIdea(before: Chess, move: NormalMove, pv?: string[]): Fact | null {
   const mover = before.turn;
-  const playedUci = makeUci(move);
-  // continuation of the played move: its own MultiPV line if the engine had
-  // one, else the best line from the after-position
-  const own = ctx.lines.find(l => l.pvUci[0] === playedUci)?.pvUci.slice(1);
-  const pv = own ?? ctx.replyPv;
   if (!pv || pv.length < 2) return null;
   const after = play(before, move);
   const reply = parseUci(pv[0]) as NormalMove | undefined;
@@ -371,8 +353,15 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 
   /* ---- context -------------------------------------------------------- */
   let legalMoves = 0;
-  for (const [, dests] of before.allDests()) legalMoves += dests.size();
+  for (const [from, dests] of before.allDests()) {
+    legalMoves += dests.size();
+    if (before.board.pawn.has(from)) {
+      for (const to of dests) if (to < 8 || to >= 56) legalMoves += 3;
+    }
+    if (legalMoves > 1) break;
+  }
   if (legalMoves === 1) return [{ kind: 'forced' }];
+  if (after.isInsufficientMaterial()) return [{ kind: 'draws_material' }];
 
   if (ctx.lines.length >= 2 && ctx.bestUci === playedUci) {
     const sign = mover === 'white' ? 1 : -1;
@@ -442,7 +431,16 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 
   if (blocksCheck(before, move)) facts.push({ kind: 'blocks_check' });
   if (isTrade(before, move)) facts.push({ kind: 'trade', piece: movedRole });
-  if (isSacrifice(before, move)) facts.push({ kind: 'sacrifice', piece: movedRole });
+  if (isSacrifice(before, move)) {
+    facts.push({ kind: 'sacrifice', piece: movedRole });
+    const payoff = sacrificeMate(after, move, movedRole, ctx.replyPv);
+    if (payoff) facts.push(payoff);
+  }
+  if (!forkTargets.length) {
+    const targets = doubleAttack(after, move);
+    if (targets.length > 1)
+      facts.push({ kind: 'double_attack', attacker: pieceOn(after, move.to), targets });
+  }
 
   const tempoTarget = winsTempo(before, move);
   if (tempoTarget !== null && tempoConfirmed(after, mover, move.to, tempoTarget, ctx.replyPv))
@@ -455,7 +453,9 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   for (const f of positionalRegressions(before, move)) facts.push({ kind: 'regression', fact: f });
 
   /* ---- what the played move concedes ------------------------------------ */
-  const replyMove = ctx.replyPv?.[0] ? (parseUci(ctx.replyPv[0]) as NormalMove | undefined) : undefined;
+  const parsedReply = ctx.replyPv?.[0] ? parseUci(ctx.replyPv[0]) : undefined;
+  const replyMove = parsedReply && 'from' in parsedReply && after.isLegal(parsedReply)
+    ? parsedReply : undefined;
 
   const newMateAgainst = mateAgainst(mover, ctx.evalAfter);
   if (newMateAgainst !== null && mateAgainst(mover, ctx.evalBefore) === null)
@@ -470,7 +470,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
     const capMove =
       replyMove && replyMove.to === sq && after.isLegal(replyMove)
         ? replyMove
-        : cheapestCapture(after, sq);
+        : cheapestLegalCapture(after, sq);
     if (!capMove) continue;
     facts.push({ kind: 'hangs_piece', piece: pieceOn(after, sq), capture: sanMove(after, capMove) });
   }
@@ -495,6 +495,11 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 
   if (ctx.winDrop >= 5 && replyMove && after.isLegal(replyMove)) {
     const replyForks = createsFork(after, replyMove);
+    if (!replyForks.length) {
+      const targets = doubleAttack(play(after, replyMove), replyMove);
+      if (targets.length > 1)
+        facts.push({ kind: 'allows_double_attack', reply: sanMove(after, replyMove), targets });
+    }
     if (replyForks.length) {
       const afterReply = play(after, replyMove);
       // confirmed against the mover's own best defense in the same line
@@ -532,7 +537,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 
   /* ---- quiet good move: explain it together with the engine's plan ------ */
   if (ctx.winDrop < 5 && !facts.some(f => factPriority(f) <= 20)) {
-    const prep = preparedIdea(before, move, ctx);
+    const prep = preparedIdea(before, move, ctx.replyPv ?? ctx.lines.find(l => l.pvUci[0] === playedUci)?.pvUci.slice(1));
     if (prep) facts.push(prep);
   }
 
@@ -541,7 +546,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
     f => f.kind === 'hangs_piece' || f.kind === 'allows_mate' || f.kind === 'allows_fork',
   );
   if (!hasConcreteBad && ctx.winDrop >= MISS_GATE && ctx.replyPv?.length) {
-    const ref = refutationWalk(after, ctx.replyPv, mover);
+    const ref = refutationWalk(before, after, ctx.replyPv, mover);
     if (ref) facts.push(ref);
   }
 
@@ -584,6 +589,10 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
         });
 
       const afterBest = play(before, best);
+      if (replyMove && newMateAgainst === 1 && missedMate === null) {
+        const prevention = avoidsMate(before, after, best, replyMove);
+        if (prevention) facts.push(prevention);
+      }
       const missedForks = createsFork(before, best);
       if (
         ctx.winDrop >= MISS_GATE &&
@@ -602,7 +611,11 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
         p => pinSignificance(afterBest, mover, p, ctx.lines[0]?.pvUci.slice(1)).keep,
       );
       if (ctx.winDrop >= MISS_GATE && missedPins.length)
-        facts.push({ kind: 'missed_pin', move: bestSan, pinned: pieceOn(afterBest, missedPins[0].pinned) });
+        facts.push({
+          kind: 'missed_pin', move: bestSan,
+          pinned: pieceOn(afterBest, missedPins[0].pinned),
+          against: pieceOn(afterBest, missedPins[0].against),
+        });
 
       const missedTraps = trapsPieces(before, best);
       if (ctx.winDrop >= MISS_GATE && missedTraps.length)
@@ -682,7 +695,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
         // still nothing? the point may be the follow-up one move deeper in
         // the best line (same machinery as the played-move 'prepares' fact)
         if (!ideas.length) {
-          const prep = preparedIdea(before, best, ctx);
+          const prep = preparedIdea(before, best, ctx.lines[0]?.pvUci.slice(1));
           if (prep && prep.kind === 'prepares')
             ideas.push({ what: 'prepares', move: prep.move, idea: prep.idea });
         }
@@ -691,7 +704,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
         if (!ideas.length) {
           const pv = ctx.lines[0]?.pvUci;
           if (pv && pv.length > 1) {
-            const gain = refutationWalk(afterBest, pv.slice(1), opposite(mover));
+            const gain = refutationWalk(before, afterBest, pv.slice(1), opposite(mover));
             if (gain && gain.kind === 'refutation')
               ideas.push({ what: 'wins_material', role: gain.lossRole });
           }
@@ -764,34 +777,35 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
 }
 
 /**
- * Walk the opponent's PV from the position after the played move; if the
- * mover's material drops by ≥REFUTATION_LOSS within REFUTATION_PLIES, return
- * a refutation fact carrying the SAN moves up to (and including) the capture.
+ * Count the *whole* exchange, including what the played move captured.
+ * Stop at the final supplied position, never at the first temporary deficit.
+ * When a capture ends the sample, discard gains a legal recapture can erase.
  */
 function refutationWalk(
+  before: Chess,
   after: Chess,
   replyPv: string[],
-  mover: 'white' | 'black',
+  mover: Color,
 ): Fact | null {
-  const startDiff = materialDiff(after.board, mover);
+  const startDiff = materialDiff(before.board, mover);
   const probe = after.clone();
   const moves: SanMove[] = [];
   let lossRole: Role | null = null;
-  const lost = (): boolean => materialDiff(probe.board, mover) <= startDiff - REFUTATION_LOSS;
-  for (let i = 0; i < Math.min(replyPv.length, REFUTATION_PLIES); i++) {
-    const m = parseUci(replyPv[i]) as NormalMove | undefined;
-    if (!m || !probe.isLegal(m)) break;
+  let lastCapture: Square | undefined;
+  for (const uci of replyPv.slice(0, REFUTATION_PLIES)) {
+    const m = parseUci(uci);
+    if (!m || !('from' in m) || !probe.isLegal(m) || probe.isEnd()) return null;
     const victim = probe.board.get(m.to);
+    lastCapture = victim && victim.color !== probe.turn ? m.to : undefined;
     if (victim && probe.turn !== mover && victim.color === mover) lossRole = victim.role;
     moves.push(sanMove(probe, m));
     probe.play(m);
-    // only judge at stable points: after the mover's own reply (a capture the
-    // mover immediately recaptures is a trade, not a refutation)
-    if (probe.turn !== mover && lost() && moves.length <= 4)
-      return { kind: 'refutation', moves: [...moves], lossRole };
   }
-  // PV ended right after an opponent capture — the line is decided there
-  if (probe.turn === mover && lost() && moves.length <= 4)
-    return { kind: 'refutation', moves: [...moves], lossRole };
-  return null;
+  if (!moves.length || probe.isEnd()) return null;
+  const recapture = lastCapture !== undefined && probe.turn === mover ? seeSquare(probe, lastCapture) : 0;
+  const loss = startDiff - materialDiff(probe.board, mover) - recapture;
+  if (loss < REFUTATION_LOSS) return null;
+  // A rook for a bishop is a two-point gain, never a free rook.
+  if (lossRole && PIECE_VALUES[lossRole] > loss) lossRole = null;
+  return { kind: 'refutation', moves, lossRole };
 }

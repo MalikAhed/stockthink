@@ -24,20 +24,20 @@ function renderPositional(f: PositionalFact): string {
   switch (f.kind) {
     case 'castles':
       return f.side === 'king'
-        ? 'Castling tucks the king away and connects the rooks.'
-        : 'Castling long brings the king to safety and activates the rook.';
+        ? 'Castling moves the king off the central files and puts the rook on the f-file.'
+        : 'Castling long moves the king off the central files and puts the rook on the d-file.';
     case 'passed_pawn':
-      return `This creates a passed pawn on ${f.square} — no enemy pawn can stop it on its way up the board.`;
+      return `The pawn on ${f.square} is now passed. No enemy pawn lies ahead on its file or either neighboring file.`;
     case 'simplifies_ahead':
-      return 'Trading pieces while ahead in material — every exchange brings the win closer.';
+      return 'This trades pieces while ahead in material.';
     case 'releases_pin':
       return `This frees the ${f.role} on ${f.square} from the pin.`;
     case 'rook_open_file':
-      return `The rook takes the open ${FILES[f.file]}-file, the natural highway into the position.`;
+      return `The rook takes the open ${FILES[f.file]}-file, where no pawn blocks it.`;
     case 'rook_seventh':
       return `The rook lands on the seventh rank at ${f.square}, attacking from behind.`;
     case 'knight_outpost':
-      return `The knight settles on ${f.square}, an outpost no enemy pawn can ever challenge.`;
+      return `The knight settles on ${f.square}, where no enemy pawn on an adjacent file can advance to attack it.`;
     case 'file_battery':
       return f.partnerRole === 'rook'
         ? `Heavy pieces double on the ${FILES[f.file]}-file, stacking pressure.`
@@ -45,7 +45,7 @@ function renderPositional(f: PositionalFact): string {
     case 'fianchetto':
       return `The bishop takes the long diagonal from ${f.square}.`;
     case 'develops':
-      return `A developing move — the ${f.role} joins the game from ${f.square}.`;
+      return `This develops the ${f.role} to ${f.square}.`;
     case 'improves_shield':
       return 'This shores up the pawn cover in front of the king.';
     case 'center_gain':
@@ -63,11 +63,11 @@ function ideaClause(i: MissedIdea): string {
     case 'trades':
       return `traded off the ${pieceAt(i.victim)}`;
     case 'wins_material':
-      return i.role ? `won the ${i.role} by force` : `won material by force`;
+      return i.role ? `won the ${i.role} in this line` : `won material in this line`;
     case 'captures':
       return `taken the ${pieceAt(i.victim)}`;
     case 'removes_checks':
-      return 'quietly taken away every check, leaving all the hard decisions to your opponent';
+      return 'left the opponent without a check';
     case 'counterattack':
       return `answered the threat to the ${pieceAt(i.threatened)} with a bigger one`;
     case 'open_lines':
@@ -95,7 +95,7 @@ function ideaClause(i: MissedIdea): string {
 function positionalIdea(f: PositionalFact): string {
   switch (f.kind) {
     case 'castles':
-      return 'brought the king to safety';
+      return 'moved the king off the central files and activated the rook';
     case 'passed_pawn':
       return `created a passed pawn on ${f.square}`;
     case 'simplifies_ahead':
@@ -149,15 +149,28 @@ export function renderFact(f: Fact): string | null {
   switch (f.kind) {
     case 'delivers_mate':
       return 'Checkmate — the game ends here.';
+    case 'double_attack':
+      return `The ${pieceAt(f.attacker)} attacks both ${listTargets(f.targets)}.`;
+    case 'allows_double_attack':
+      return `${f.reply.san} attacks both ${listTargets(f.targets)}.`;
+    case 'sacrifice_mate':
+      return `If ${f.reply.san} takes the ${f.piece}, ${f.mate.san} delivers checkmate.`;
+    case 'avoids_mate':
+      if (!f.reply) return `${f.move.san} prevents that mating move.`;
+      return f.escape
+        ? `After ${f.move.san}, ${f.reply.san} can be met with ${f.escape.san}.`
+        : `After ${f.move.san}, ${f.reply.san} no longer gives check.`;
+    case 'draws_material':
+      return 'The game is drawn because neither side has enough material to checkmate.';
     case 'gives_stalemate':
       return 'Stalemate — the game is drawn on the spot.';
     case 'forced':
       return 'The only legal move.';
     case 'only_move':
       // GM-3 (book §4.1): a towering single candidate marks a critical moment
-      return 'The position demanded exactly this — the only move that holds everything together.';
+      return 'The next candidate leaves a substantially worse position.';
     case 'quiet_strength':
-      return 'A quiet move with teeth — the kind most players never even consider.';
+      return 'Look for this threat even when there is no immediate check or capture.';
     case 'second_candidate':
       return `One of the main candidate moves here — only ${f.best.san} promised a bit more.`;
     case 'hard_to_find':
@@ -167,17 +180,17 @@ export function renderFact(f: Fact): string | null {
           ? `To be fair, ${f.move.san} is a quiet pawn move — few players suspect a pawn push can hit this hard.`
           : `To be fair, ${f.move.san} is a quiet move — the hardest kind to spot.`;
     case 'wins_free_piece':
-      return `This wins the ${pieceAt(f.victim)} for nothing — no recapture works.`;
+      return `This takes the ${pieceAt(f.victim)} without allowing a profitable immediate recapture.`;
     case 'captures_higher':
-      return `A favorable exchange: the ${f.attacker} takes the ${pieceAt(f.victim)}.`;
+      return `The ${f.attacker} takes a more valuable piece, the ${pieceAt(f.victim)}.`;
     case 'creates_fork':
-      return `The ${pieceAt(f.forker)} forks ${listTargets(f.targets)} — they cannot all be saved.`;
+      return `The ${pieceAt(f.forker)} forks ${listTargets(f.targets)}.`;
     case 'creates_pin': {
       const base =
         f.against.role === 'king'
-          ? `This pins the ${pieceAt(f.pinned)} against the king — it cannot move without losing everything behind it.`
-          : `This pins the ${pieceAt(f.pinned)} against the ${pieceAt(f.against)} — moving it would cost even more material.`;
-      return f.exploit ? `${base} ${f.exploit.san} comes next to cash in on it.` : base;
+          ? `This pins the ${pieceAt(f.pinned)} against the king. Moving off the pin line would expose the king to check.`
+          : `This pins the ${pieceAt(f.pinned)} against the ${pieceAt(f.against)}. Moving off the line exposes that piece.`;
+      return f.exploit ? `${base} ${f.exploit.san} exploits that pin in the suggested line.` : base;
     }
     case 'discovered_check':
       return 'A discovered check — the moved piece steps aside and unmasks an attack on the king.';
@@ -186,25 +199,25 @@ export function renderFact(f: Fact): string | null {
     case 'mate_threat':
       return `This threatens checkmate with ${f.mateMove.san} next.`;
     case 'wins_tempo':
-      return `This gains time by attacking the ${pieceAt(f.target)}, forcing an immediate answer.`;
+      return `This gains time by attacking the ${pieceAt(f.target)}.`;
     case 'blocks_check':
       return 'The check is blocked while keeping the position intact.';
     case 'trade':
-      return `A fair trade of ${f.piece}s.`;
+      return `The ${f.piece} offers an equal-value exchange.`;
     case 'sacrifice':
-      return `A genuine ${f.piece} sacrifice — material is given up for the attack.`;
+      return `This offers a ${f.piece} sacrifice.`;
     case 'defends_piece':
       return `This protects the ${pieceAt(f.piece)}, which was under attack.`;
     case 'prepares':
       switch (f.idea.what) {
         case 'mate_threat':
-          return `A preparing move — it sets up ${f.move.san} next, threatening checkmate.`;
+          return `In this line, ${f.move.san} threatens checkmate on the following move.`;
         case 'wins_piece':
-          return `This prepares ${f.move.san}, winning the ${pieceAt(f.idea.piece)}.`;
+          return `In this line, ${f.move.san} follows, winning the ${pieceAt(f.idea.piece)}.`;
         case 'fork':
-          return `This prepares ${f.move.san}, forking ${listTargets(f.idea.targets)}.`;
+          return `In this line, ${f.move.san} follows, forking ${listTargets(f.idea.targets)}.`;
         case 'pin':
-          return `This prepares ${f.move.san}, pinning the ${pieceAt(f.idea.piece)}.`;
+          return `In this line, ${f.move.san} follows, pinning the ${pieceAt(f.idea.piece)}.`;
       }
     case 'positional':
       return renderPositional(f.fact);
@@ -213,19 +226,20 @@ export function renderFact(f: Fact): string | null {
     case 'hangs_piece':
       return `This leaves the ${pieceAt(f.piece)} hanging — ${f.capture.san} simply takes it.`;
     case 'ignores_threat':
-      return `The ${pieceAt(f.piece)} was already under attack, and this move does nothing about it — ${f.capture.san} now wins it.`;
+      return `The ${pieceAt(f.piece)} was already under attack and falls to ${f.capture.san}.`;
     case 'invites_capture':
       return `This runs into ${f.reply.san}, taking the ${pieceAt(f.piece)}.`;
     case 'allows_mate':
+      if (f.firstMove?.san.endsWith('#')) return `${f.firstMove.san} is immediate checkmate.`;
       return f.firstMove
-        ? `This allows a forced mate: after ${f.firstMove.san} there is no defense (mate in ${inWords(f.mateIn)}).`
+        ? `This allows mate in ${inWords(f.mateIn)}, starting with ${f.firstMove.san}.`
         : `This allows a forced mate in ${inWords(f.mateIn)}.`;
     case 'allows_fork':
-      return `Now ${f.forkMove.san} forks ${listTargets(f.targets)} — material is lost by force.`;
+      return `Now ${f.forkMove.san} forks ${listTargets(f.targets)}.`;
     case 'refutation':
       return f.lossRole
-        ? `The problem is ${f.moves[0].san}${f.moves[1] ? ` (and after ${f.moves[1].san})` : ''} — the ${f.lossRole} is lost by force.`
-        : `The problem is ${f.moves[0].san}, which wins material by force.`;
+        ? `The line starting with ${f.moves[0].san} costs the ${f.lossRole}.`
+        : `The line starting with ${f.moves[0].san} leaves the opponent ahead in the exchange.`;
     case 'missed_mate':
       return `${f.move.san} would have forced checkmate in ${inWords(f.mateIn)}.`;
     case 'missed_free_piece':
@@ -233,13 +247,13 @@ export function renderFact(f: Fact): string | null {
     case 'missed_fork':
       return `${f.move.san} would have forked ${listTargets(f.targets)}.`;
     case 'missed_pin':
-      return `${f.move.san} would have pinned the ${pieceAt(f.pinned)} against the king.`;
+      return `${f.move.san} would have pinned the ${pieceAt(f.pinned)} against the ${pieceAt(f.against)}.`;
     case 'missed_trap':
       return `${f.move.san} would have trapped the ${pieceAt(f.piece)}.`;
     case 'missed_idea':
       return `${f.move.san} was the better way — it would have ${f.ideas.map(ideaClause).join(' and ')}.`;
     case 'abandons_square':
-      return `The ${f.role} had a job on ${f.from} — covering ${f.square} — and this move walks away from it; ${f.reply.san} steps straight into the gap.`;
+      return `Moving the ${f.role} from ${f.from} leaves ${f.square} uncovered, allowing ${f.reply.san}.`;
     case 'missed_mate_threat':
       return `${f.move.san} would have set up a direct mating threat.`;
   }

@@ -5,9 +5,8 @@
  *  - lichess lila ui/lib/src/ceval/winningChances.ts (sigmoid, clamps, mate mapping)
  *  - https://lichess.org/page/accuracy (move accuracy curve)
  *
- * Game accuracy is NOT lichess's formula — it is the CAPS2-style
- * classification-score average (see classify.ts:classificationScore), which
- * tracks chess.com's numbers far more closely.
+ * Game accuracy uses StockThink’s classification-score average. See
+ * classify.ts for its weights.
  *
  * Everything downstream (eval bar, classification ladder, accuracy, graph)
  * speaks win-probability, never raw centipawns. All evals are stored from

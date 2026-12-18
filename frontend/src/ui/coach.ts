@@ -1,5 +1,5 @@
 /**
- * Coach panel: chess.com-style speech bubble — verdict row (badge ·
+ * Coach panel with a verdict row (badge ·
  * "<san> is <classification>" · eval chip) + composed commentary +
  * clickable variation chips (engine lines live HERE, never in prose — R2).
  */
@@ -11,7 +11,7 @@ import { renderRich } from './santag';
 
 /** "+1.3" / "−0.5" / "M5" — numbers belong to chips/bars, not prose. */
 export function formatEval(ev: EvalScore): string {
-  if (ev.mate !== undefined) return `M${Math.abs(ev.mate)}`;
+  if (ev.mate !== undefined) return `${ev.mate < 0 ? '−' : '+'}M${Math.abs(ev.mate)}`;
   const pawns = (ev.cp ?? 0) / 100;
   return `${pawns > 0 ? '+' : pawns < 0 ? '−' : ''}${Math.abs(pawns).toFixed(1)}`;
 }
@@ -50,39 +50,36 @@ export function renderCoachThinking(el: HTMLElement, san: string): void {
 
 export function renderCoach(
   el: HTMLElement,
-  report: AnnotatedReport,
+  _report: AnnotatedReport,
   move: AnnotatedMove | null,
   onChip: (chip: VariationChip) => void,
   aiComment: string | null = null,
   live = false,
 ): void {
   if (!move) {
-    const opening = report.opening ? `${esc(report.opening)}. ` : '';
     el.innerHTML = `
       <div id="commentary-card">
         <div class="bubble">
           <div class="verdict-row"><span class="verdict-label">Game Review</span></div>
-          <div class="commentary-text">${opening}Use ← → (or click a move) to step through the game — or move a piece to try your own idea.</div>
+          <div class="commentary-text">Choose a move or use the arrow keys. Drag a piece to try an alternative.</div>
         </div>
       </div>`;
     return;
   }
   const c = move.classification;
   const comment = composeComment(move);
-  const isBadMove = c === 'inaccuracy' || c === 'mistake' || c === 'blunder' || c === 'miss';
-  // Friendly Spotlight CTAs — no raw engine lines on buttons; the walkthrough
-  // explains the moves one step at a time instead.
-  const ctaLabel = (chip: (typeof comment.chips)[number]): string =>
-    chip.kind === 'refutation'
-      ? '🔍 See why it fails'
-      : isBadMove
-        ? '✨ Show me the best move'
-        : '✨ What did the engine prefer?';
+  const ctaLabel = (chip: VariationChip): string => {
+    const first = chip.sanPv[0];
+    if (chip.kind === 'best') return move.wasBest ? 'Show continuation' : `Explore ${first}`;
+    if (first.endsWith('#')) return `See mate · ${first}`;
+    if (move.facts.some(f => f.kind === 'allows_fork')) return `See fork · ${first}`;
+    return `See reply · ${first}`;
+  };
   const chipsHtml = comment.chips
     .map(
       (chip, i) => `
       <button class="var-chip cta-${chip.kind}" data-chip="${i}">
-        ${ctaLabel(chip)}
+        ${esc(ctaLabel(chip))}
       </button>`,
     )
     .join('');
@@ -93,19 +90,16 @@ export function renderCoach(
         <div class="verdict-row">
           ${badgeHtml(c)}
           <span class="verdict-label"><span class="san">${renderRich(move.san, [move.fenBefore])}</span> is <span class="verdict-class" style="color:${CLASS_COLORS[c]}">${headline(c)}</span></span>
-          <span class="score-chip">${formatEval(move.evalAfter)}</span>
+          <span class="score-chip" title="White’s perspective · positive favors White, negative favors Black">${move.san.endsWith('#') ? 'Mate' : formatEval(move.evalAfter)}</span>
         </div>
-        <div class="commentary-text">${renderRich(aiComment ?? comment.text, [move.fenBefore, move.fenAfter])}</div>
+        <div class="commentary-text">${renderRich(comment.text, [move.fenBefore, move.fenAfter])}</div>
+        ${move.verification === 'deeper-search' ? '<small>Rechecked at 200,000 nodes.</small>' : ''}
+        ${move.verification === 'forced-mate' ? '<small>Verified by replaying the forced mate.</small>' : ''}
         ${chipsHtml ? `<div class="chips-row">${chipsHtml}</div>` : ''}
         ${
-          // "Explain more" (comment.more expansion) intentionally not rendered —
-          // removed per user request; a better follow-up feature is planned.
-          // The underlying comment.more is still composed + tested, so it's a
-          // one-line re-add when that feature lands. "Quick take" (AI mode only)
-          // is a separate thing and stays.
           aiComment
-            ? `<details class="coach-more"><summary>Quick take</summary>
-               <div class="commentary-text">${renderRich(comment.text, [move.fenBefore, move.fenAfter])}</div></details>`
+            ? `<details class="coach-more"><summary>AI commentary · unverified</summary>
+               <div class="commentary-text">${renderRich(aiComment, [move.fenBefore, move.fenAfter])}</div></details>`
             : ''
         }
       </div>

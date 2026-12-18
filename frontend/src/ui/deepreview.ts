@@ -1,10 +1,9 @@
 /**
  * Deep Review panel (Mode B): three transports for the same verified contract.
  *  1. Copy prompt → paste into a Claude chat → import the JSON reply (free).
- *  2. One click with your own Anthropic API key (stored locally only).
+ *  2. One click with your own Anthropic API key (used for one request).
  *  3. Fully local WebLLM model (~700 MB one-time download, WebGPU).
- * Every sentence is verified against the fact whitelist before it's shown
- * (R4); rejected moves keep their Mode A explanation — silent fallback.
+ * Imported comments are screened for references. A match does not prove a claim.
  */
 import type { AnnotatedReport } from '@backend/analyze';
 import { importCommentary } from '@backend/llm/exchange';
@@ -12,8 +11,6 @@ import { buildFactsheet, buildPrompt, type GameFactsheet } from '@backend/llm/fa
 import {
   generateViaApi,
   generateViaWebLLM,
-  getStoredKey,
-  storeKey,
   webgpuAvailable,
 } from '@backend/llm/providers';
 
@@ -28,11 +25,11 @@ export function renderDeepReview(
   el.innerHTML = `
     <details class="ai-panel">
       <summary>Deep review (AI commentary)</summary>
-      <p class="ai-hint">All three options use the same machine-verified pipeline: AI wording is checked against the analysis facts; anything unverifiable keeps the standard explanation.</p>
+      <p class="ai-hint">Optional AI text can be wrong. The API sends game facts and your key to Anthropic and may incur charges. Local generation downloads a model. Use the standard review to keep analysis on this device.</p>
 
       <div class="ai-row">
         <button id="dr-api" class="primary">Generate with your API key</button>
-        <input id="dr-key" type="password" spellcheck="false" placeholder="Anthropic API key (stays in this browser)" />
+        <input id="dr-key" type="password" spellcheck="false" placeholder="Anthropic API key (used once)" />
       </div>
 
       <div class="ai-row">
@@ -69,7 +66,7 @@ export function renderDeepReview(
 
   // option 1: user's own API key
   const keyInput = el.querySelector('#dr-key') as HTMLInputElement;
-  keyInput.value = getStoredKey();
+
   const apiBtn = el.querySelector('#dr-api') as HTMLButtonElement;
   apiBtn.addEventListener('click', () => {
     const key = keyInput.value.trim();
@@ -77,7 +74,7 @@ export function renderDeepReview(
       say('Paste your Anthropic API key first.');
       return;
     }
-    storeKey(key);
+    keyInput.value = '';
     apiBtn.disabled = true;
     void generateViaApi(buildPrompt(getSheet()), key, say)
       .then(acceptReply)
@@ -97,6 +94,7 @@ export function renderDeepReview(
 
   // option 3: manual copy/paste exchange (always available, always free)
   el.querySelector('#dr-copy')!.addEventListener('click', () => {
+    if (!navigator.clipboard) return say('Clipboard access is unavailable.');
     void navigator.clipboard.writeText(buildPrompt(getSheet())).then(
       () => say('Prompt copied — paste it into Claude.'),
       () => say('Could not access the clipboard.'),

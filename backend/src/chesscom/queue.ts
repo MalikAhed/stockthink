@@ -6,13 +6,13 @@
  * Background batches keep crunching while the user reads a finished review;
  * results land in the report cache (store.ts) so each game opens instantly
  * afterwards. A foreground request (runNow) preempts: the in-flight job is
- * aborted between positions and re-queued right behind it, waiters intact.
+ * aborted and re-queued right behind it, waiters intact.
  */
 import { analyzeGame, type AnnotatedReport, type Tier } from '../analyze';
 import { putReport } from './store';
 
 export interface QueueJob {
-  /** Unique id (chess.com game uuid, or a synthetic id for pasted PGNs). */
+  /** Unique id (game uuid + tier, or a synthetic id for pasted PGNs). */
   id: string;
   pgn: string;
   tier: Tier;
@@ -54,8 +54,6 @@ interface InternalJob extends QueueJob {
   waiters: Waiter[];
 }
 
-const isAbort = (e: unknown): boolean => e instanceof DOMException && e.name === 'AbortError';
-
 export class AnalysisQueue {
   private pending: InternalJob[] = [];
   private states = new Map<string, JobState>();
@@ -66,7 +64,7 @@ export class AnalysisQueue {
     done: number;
     total: number;
     requeued: boolean;
-    cancelled: boolean;
+    saving: boolean;
   } | null = null;
   private processing = false;
   private doneCount = 0;
@@ -99,8 +97,9 @@ export class AnalysisQueue {
   runNow(job: QueueJob, onProgress?: ProgressFn): Promise<AnnotatedReport> {
     return new Promise<AnnotatedReport>((resolve, reject) => {
       const waiter: Waiter = { resolve, reject, progress: onProgress };
-      if (this.active?.job.id === job.id) {
+      if (this.active?.job.id === job.id && !this.active.ctrl.signal.aborted) {
         this.active.job.waiters.push(waiter);
+        if (this.active.total) onProgress?.(this.active.done, this.active.total);
         return;
       }
       const queued = this.pending.findIndex(j => j.id === job.id);
@@ -111,7 +110,7 @@ export class AnalysisQueue {
       this.pending.unshift(internal);
       this.states.set(internal.id, 'queued');
       this.failures.delete(internal.id);
-      if (this.active) {
+      if (this.active && !this.active.ctrl.signal.aborted && !this.active.saving) {
         // park the preempted job right behind the foreground one
         this.pending.splice(1, 0, this.active.job);
         this.states.set(this.active.job.id, 'queued');
@@ -125,8 +124,10 @@ export class AnalysisQueue {
 
   /** Abort an active job or drop a queued one; its waiters reject (AbortError). */
   cancel(id: string): void {
-    if (this.active?.job.id === id && !this.active.requeued) {
-      this.active.cancelled = true;
+    if (this.active?.job.id === id && !this.active.ctrl.signal.aborted) {
+      // Release the id now. A retry may arrive before the old promise rejects.
+      this.states.delete(id);
+      this.totalCount = Math.max(0, this.totalCount - 1);
       this.active.ctrl.abort();
       return;
     }
@@ -174,7 +175,7 @@ export class AnalysisQueue {
     while (this.pending.length) {
       const job = this.pending.shift()!;
       const ctrl = new AbortController();
-      const active = { job, ctrl, done: 0, total: 0, requeued: false, cancelled: false };
+      const active = { job, ctrl, done: 0, total: 0, requeued: false, saving: false };
       this.active = active;
       this.states.set(job.id, 'analyzing');
       this.emit();
@@ -183,6 +184,7 @@ export class AnalysisQueue {
           job.pgn,
           job.tier,
           (done, total) => {
+            if (ctrl.signal.aborted || this.active !== active) return;
             active.done = done;
             active.total = total;
             for (const w of job.waiters) w.progress?.(done, total);
@@ -190,18 +192,22 @@ export class AnalysisQueue {
           },
           ctrl.signal,
         );
-        if (job.cacheUuid) await this.save(job.cacheUuid, job.tier, report);
+        ctrl.signal.throwIfAborted();
+        if (job.cacheUuid) {
+          // Saving is the final step. Preemption here would run a full search twice.
+          active.saving = true;
+          await this.save(job.cacheUuid, job.tier, report);
+          ctrl.signal.throwIfAborted();
+        }
         this.states.set(job.id, 'done');
         this.doneCount++;
         for (const w of job.waiters) w.resolve(report);
         job.waiters = [];
       } catch (e) {
-        if (isAbort(e) && active.requeued) {
+        if (active.requeued) {
           // preempted — already re-queued with waiters attached; nothing to settle
-        } else if (isAbort(e) && active.cancelled) {
-          this.states.delete(job.id);
-          this.totalCount = Math.max(0, this.totalCount - 1);
-          for (const w of job.waiters) w.reject(e);
+        } else if (ctrl.signal.aborted) {
+          for (const w of job.waiters) w.reject(ctrl.signal.reason);
           job.waiters = [];
         } else {
           this.states.set(job.id, 'failed');

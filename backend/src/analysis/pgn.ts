@@ -10,7 +10,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 
 export interface Ply {
-  /** 1-based ply index (1 = White's first move). */
+  /** 1-based ply index (1 = first move in the input). */
   ply: number;
   moveNumber: number;
   color: 'white' | 'black';
@@ -48,6 +48,7 @@ export function parseGame(pgn: string): ParsedGame {
     },
   ) as Chess;
 
+  if (start.rules !== 'chess') throw new Error('Only standard chess is supported');
   const headers: Record<string, string> = {};
   for (const [k, v] of game.headers) headers[k] = v;
 
@@ -62,13 +63,14 @@ export function parseGame(pgn: string): ParsedGame {
     if (!move) throw new Error(`Illegal or unreadable move ${ply + 1}: "${node.san}"`);
     ply++;
     const color = pos.turn;
+    const moveNumber = pos.fullmoves;
     const fenBefore = makeFen(pos.toSetup());
     const san = makeSan(pos, move); // normalized SAN (adds +/# consistently)
     pos.play(move);
     const fenAfter = makeFen(pos.toSetup());
     plies.push({
       ply,
-      moveNumber: Math.ceil(ply / 2),
+      moveNumber,
       color,
       san,
       uci: makeUci(move),

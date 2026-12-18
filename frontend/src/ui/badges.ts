@@ -9,17 +9,17 @@ export const badgeUrl = (cls: Classification): string =>
   `${import.meta.env.BASE_URL}badges/${cls}.svg`;
 
 export const CLASS_COLORS: Record<Classification, string> = {
-  brilliant: '#26c2a3',
-  great: '#5c8bb0',
-  best: '#95b776',
-  excellent: '#95b776',
-  good: '#95af7a',
-  book: '#a88865',
-  forced: '#7c9c7b',
-  inaccuracy: '#f7c045',
-  mistake: '#e58f2a',
-  miss: '#ff7769',
-  blunder: '#ca3431',
+  brilliant: '#006960',
+  great: '#285c8a',
+  best: '#254e42',
+  excellent: '#254e42',
+  good: '#3f5049',
+  book: '#755231',
+  forced: '#485858',
+  inaccuracy: '#84590c',
+  mistake: '#9f4502',
+  miss: '#ae362d',
+  blunder: '#ae272c',
 };
 
 export const CLASS_LABELS: Record<Classification, string> = {

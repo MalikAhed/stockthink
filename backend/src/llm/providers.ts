@@ -2,8 +2,7 @@
  * Rephrase providers (U3/U4) — two automatic transports for the same Mode B
  * contract (factsheet prompt in, JSON commentary out, R4-verified on import):
  *
- *  A. Anthropic API, zero-install — the user pastes their own API key (kept in
- *     localStorage, never sent anywhere but api.anthropic.com).
+ *  A. Anthropic API, zero-install — the user pastes their own API key for a single request.
  *  B. WebLLM, fully local — downloads a ~700 MB model once into browser cache
  *     and runs on WebGPU. Loaded dynamically from a CDN so the app bundle
  *     stays untouched ($0 / no dependency).
@@ -14,16 +13,9 @@
 
 export type ProgressFn = (message: string) => void;
 
-const API_KEY_STORAGE = 'stockthink.anthropic-key';
 const ANTHROPIC_MODEL = 'claude-haiku-4-5-20251001';
-const WEBLLM_CDN = 'https://esm.run/@mlc-ai/web-llm';
+const WEBLLM_CDN = 'https://esm.run/@mlc-ai/web-llm@0.2.84';
 const WEBLLM_MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
-
-export const getStoredKey = (): string => localStorage.getItem(API_KEY_STORAGE) ?? '';
-export const storeKey = (key: string): void => {
-  if (key) localStorage.setItem(API_KEY_STORAGE, key);
-  else localStorage.removeItem(API_KEY_STORAGE);
-};
 
 /** Option A: send the prompt to the Anthropic API with the user's own key. */
 export async function generateViaApi(

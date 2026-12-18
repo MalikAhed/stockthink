@@ -37,9 +37,10 @@ export interface Comment {
 
 // exported for self-improvement/eval/score.ts — the truth harness must judge with the same
 // kind sets the composer speaks with (drift here would corrupt the eval)
-export const BAD_KINDS: Fact['kind'][] = ['hangs_piece', 'abandons_square', 'ignores_threat', 'allows_mate', 'allows_fork', 'refutation', 'invites_capture'];
+export const BAD_KINDS: Fact['kind'][] = ['hangs_piece', 'abandons_square', 'ignores_threat', 'allows_mate', 'allows_fork', 'allows_double_attack', 'refutation', 'invites_capture'];
 export const MISSED_KINDS: Fact['kind'][] = [
   'missed_mate',
+  'avoids_mate',
   'missed_free_piece',
   'missed_fork',
   'missed_pin',
@@ -62,8 +63,8 @@ const NEUTRAL: Partial<Record<MoveReport['classification'], string[]>> = {
     'The most precise continuation.',
     'Exactly the right move.',
     'The strongest move in the position.',
-    'Spot on — this keeps everything under control.',
-    'The best move here, no doubt about it.',
+    'The top choice in this position.',
+    'The preferred continuation.',
     'Right on target.',
   ],
   excellent: [
@@ -108,11 +109,16 @@ export function composeComment(m: MoveReport): Comment {
   const facts = m.facts;
   const chips = buildChips(m);
 
-  if (m.classification === 'book')
-    return { text: m.openingName ? `Book: ${m.openingName}.` : 'A known book move.', more: null, chips: [] };
+  if (m.classification === 'book') {
+    const purpose = facts.find(f => f.kind === 'positional' || f.kind === 'mate_threat');
+    const opening = m.openingName ? `Book: ${m.openingName}.` : 'A known book move.';
+    return { text: purpose ? `${opening} ${renderFact(purpose)}` : opening, more: null, chips: [] };
+  }
 
   const sentence = (f: Fact | undefined): string | null => (f ? renderFact(f) : null);
 
+  const reply = m.replyLine?.sanPv[0];
+  const draw = facts.find(f => f.kind === 'gives_stalemate' || f.kind === 'draws_material');
   const badFacts = facts.filter(isBad);
   const missedFacts = facts.filter(isMissed);
   // "a fair trade" is redundant next to "wins a piece" — keep the stronger story
@@ -132,14 +138,32 @@ export function composeComment(m: MoveReport): Comment {
     parts.push('The only legal move.');
   } else if (isBadMove) {
     // R5: cause → consequence first
-    const cause = badFacts.find(f => f.kind !== 'regression') ?? badFacts[0];
+    // Prefer the line the learner can actually replay. A loose piece on
+    // another square might be bait, not the reason the move falls short.
+    const cause = draw ?? badFacts.find(f => {
+      if (f.kind === 'regression') return false;
+      if (f.kind === 'hangs_piece' && reply && f.capture.san !== reply) return false;
+      if (f.kind === 'abandons_square' && missedFacts.some(x => x.kind === 'missed_fork')) return false;
+      return true;
+    }) ?? (!reply ? badFacts[0] : undefined);
     if (cause) {
       parts.push(sentence(cause)!);
       used.push(cause);
+      // A capture can create a second threat. Show both stages of the
+      // tactic when they belong to the same verified reply.
+      if (cause.kind === 'ignores_threat' || cause.kind === 'hangs_piece') {
+        const follow = badFacts.find(f => f.kind === 'allows_double_attack' && f.reply.uci === cause.capture.uci);
+        if (follow) {
+          parts.push(sentence(follow)!);
+          used.push(follow);
+        }
+      }
+    } else if (reply && !missedFacts.length) {
+      parts.push(`The reply to watch for is ${reply}.`);
     }
     // GM-5 (book §4.2, Lasker): a miss is not a bad move — it let a better
     // one go. Frame it that way before naming what was on the table.
-    if (m.classification === 'miss' && !cause)
+    if (m.classification === 'miss' && !cause && !parts.length)
       parts.push('A decent move on its own — but the position offered more.');
     // then what was better, and WHY (the best move's own facts)
     const better = missedFacts[0];
@@ -152,40 +176,54 @@ export function composeComment(m: MoveReport): Comment {
     // a bad move with no concrete facts at all: name the better move, say no more (R3)
     if (parts.length === 0 && m.bestSan) parts.push(`${m.bestSan} was stronger here.`);
     // GM-1: the move sat on the engine's own shortlist — soften the verdict
-    if (facts.some(f => f.kind === 'second_candidate'))
+    if (!reply && facts.some(f => f.kind === 'second_candidate'))
       parts.push('A natural candidate, but it falls just short.');
     // GM-2: the miss was a quiet tactical move — the hardest kind to spot
     const htf = facts.find(f => f.kind === 'hard_to_find');
-    if (htf) {
+    if (htf && !reply) {
       parts.push(sentence(htf)!);
       used.push(htf);
     }
+  } else if (draw) {
+    parts.push(sentence(draw)!);
+    used.push(draw);
   } else {
     // good move: purpose (top 2 facts max)
     const lead = facts.find(f => f.kind === 'only_move');
-    if (lead && (m.classification === 'great' || m.classification === 'brilliant')) {
+    const matePayoff = facts.some(f => f.kind === 'sacrifice_mate');
+    if (lead && purposeFacts.length < 2 && (m.classification === 'great' || m.classification === 'brilliant')) {
       parts.push(sentence(lead)!);
       used.push(lead);
     }
     // a generic positional purpose never rides along once a concrete purpose
     // carries the comment — it waits in "explain more" (trap-rook-file-kick)
     const concrete = purposeFacts.filter(f => f.kind !== 'positional');
+    if (matePayoff) {
+      const offer = concrete.find(f => f.kind === 'sacrifice');
+      if (offer) {
+        parts.push(renderFact(offer)!);
+        used.push(offer);
+      }
+    }
     for (const f of concrete.length ? concrete : purposeFacts) {
       if (parts.length >= 2) break;
+      if (used.includes(f)) continue;
       parts.push(sentence(f)!);
       used.push(f);
     }
     // GM-2 praise side: quiet-strength garnish only when the text would
     // otherwise be a single line — praise never stacks past the cap
     const qs = facts.find(f => f.kind === 'quiet_strength');
-    if (qs && parts.length === 1) {
+    if (qs && parts.length === 1 && !reply) {
       parts.push(sentence(qs)!);
       used.push(qs);
     }
     if (parts.length === 0) {
       // GM-1: candidate framing beats a generic neutral line
       const sc = !m.wasBest && facts.find(f => f.kind === 'second_candidate');
-      if (sc) {
+      if (reply) {
+        parts.push(`Look at the reply ${reply} and plan how to respond.`);
+      } else if (sc) {
         parts.push(sentence(sc)!);
         used.push(sc);
       } else {
@@ -214,7 +252,7 @@ export function composeComment(m: MoveReport): Comment {
     // GM-4 (book §4.2, falsify before committing): on a real mistake whose
     // move HAD an idea, coach the habit by naming the concrete test it failed.
     const serious = m.classification === 'mistake' || m.classification === 'blunder';
-    const reply = serious && facts.some(isPurpose) ? concreteReply(facts) : null;
+    const reply = serious && facts.some(isPurpose) ? m.replyLine?.sanPv[0] ?? concreteReply(facts) : null;
     if (reply)
       rest.push(
         `The test this move had to pass was ${reply} — strong players spend most of their time looking for exactly this kind of answer before committing.`,
@@ -232,7 +270,7 @@ export function composeComment(m: MoveReport): Comment {
   }
 
   return {
-    text: parts.join(' '),
+    text: parts.join(' ') || 'Review the position before choosing your next move.',
     more: rest.length ? rest.join(' ') : null,
     chips,
   };
@@ -240,6 +278,7 @@ export function composeComment(m: MoveReport): Comment {
 
 function buildChips(m: MoveReport): VariationChip[] {
   const chips: VariationChip[] = [];
+  if (m.facts.some(f => f.kind === 'delivers_mate')) return chips;
   if (!m.wasBest && m.bestSan && m.lines[0]?.sanPv.length)
     chips.push({
       label: `Best: ${m.bestSan}`,
@@ -249,15 +288,22 @@ function buildChips(m: MoveReport): VariationChip[] {
       uciPv: m.lines[0].uciPv,
       fen: m.fenBefore,
     });
-  const refutation = m.facts.find(f => f.kind === 'refutation');
-  if (refutation && refutation.kind === 'refutation')
+  const reply = m.replyLine;
+  if (reply?.sanPv.length && ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(m.classification)) {
     chips.push({
-      label: `Why it fails: ${refutation.moves[0].san}`,
+      label: `Reply: ${reply.sanPv[0]}`,
       kind: 'refutation',
-      eval: m.evalAfter,
-      sanPv: refutation.moves.map(x => x.san),
-      uciPv: refutation.moves.map(x => x.uci),
+      ...reply,
       fen: m.fenAfter,
     });
+  } else if (m.wasBest && reply && m.bestSan && m.bestUci && !m.facts.some(f => f.kind === 'forced')) {
+    // Match the move and the follow-up named by the coach, even when
+    // searches before and after the move found different continuations.
+    chips.push({
+      label: 'Show continuation', kind: 'best', eval: reply.eval, fen: m.fenBefore,
+      sanPv: [m.bestSan, ...reply.sanPv].slice(0, 10),
+      uciPv: [m.bestUci, ...reply.uciPv].slice(0, 10),
+    });
+  }
   return chips;
 }

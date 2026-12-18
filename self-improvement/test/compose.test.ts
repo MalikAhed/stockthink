@@ -147,7 +147,7 @@ describe('composeComment — bad moves (cause → consequence → better)', () =
     expect(withCause.text).not.toContain('A decent move'); // a concrete cause leads instead
   });
 
-  it('missed_idea wins_material renders a forcing-line explanation (C8)', () => {
+  it('material gains are limited to the analyzed line', () => {
     const c = composeComment(
       move({
         facts: [
@@ -155,7 +155,7 @@ describe('composeComment — bad moves (cause → consequence → better)', () =
         ],
       }),
     );
-    expect(c.text).toBe('Qb4+ was the better way — it would have won the bishop by force.');
+    expect(c.text).toBe('Qb4+ was the better way — it would have won the bishop in this line.');
   });
 
   it('non-best moves carry a Best-line chip instead of a PV in prose', () => {

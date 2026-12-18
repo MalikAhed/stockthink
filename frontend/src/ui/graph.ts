@@ -8,12 +8,22 @@ import { winPercent } from '@backend/analysis/winprob';
 const W = 600;
 const H = 110;
 
+const rendered = new WeakMap<HTMLElement, AnnotatedMove[]>();
+
 export function renderGraph(
   el: HTMLElement,
   moves: AnnotatedMove[],
   currentPly: number,
   onSeek: (ply: number) => void,
 ): void {
+  if (rendered.get(el) === moves) {
+    const cursor = el.querySelector('.cursor')!;
+    const x = String(W * currentPly / Math.max(1, moves.length));
+    cursor.setAttribute('x1', x);
+    cursor.setAttribute('x2', x);
+    return;
+  }
+  rendered.set(el, moves);
   // win% sequence: start position + after every ply (white POV)
   const wins = [moves.length ? winPercent(moves[0].evalBefore) : 50];
   for (const m of moves) wins.push(m.winPercentAfter);
@@ -32,16 +42,12 @@ export function renderGraph(
     )
     .join('');
 
-  const cursor =
-    currentPly > 0
-      ? `<line x1="${x(currentPly).toFixed(1)}" y1="0" x2="${x(currentPly).toFixed(1)}"` +
-        ` y2="${H}" stroke="#f4bf44" stroke-width="1.5"/>`
-      : '';
+  const cursor = `<line class="cursor" x1="${x(currentPly)}" x2="${x(currentPly)}" y1="0" y2="${H}" stroke="#699bfa" stroke-width="4"/>`;
 
   el.innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" class="eval-graph" role="img" aria-label="evaluation graph">` +
-    `<rect width="${W}" height="${H}" fill="#1f1d1b"/>` +
-    `<path d="M0,${H} L${pts.join(' L')} L${W},${H} Z" fill="#e8e6e3" opacity="0.9"/>` +
+    `<svg preserveAspectRatio="none" viewBox="0 0 ${W} ${H}" class="eval-graph" role="img" aria-label="evaluation graph">` +
+    `<rect width="${W}" height="${H}" fill="#232427"/>` +
+    `<path d="M0,${H} L${pts.join(' L')} L${W},${H} Z" fill="#f3f4f6" opacity="0.9"/>` +
     `<line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="#777" stroke-width="0.6" stroke-dasharray="3 3"/>` +
     cursor +
     dots +

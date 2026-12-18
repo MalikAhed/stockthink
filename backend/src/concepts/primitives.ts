@@ -146,7 +146,7 @@ export function isTrapped(pos: Chess, square: Square): boolean {
 /* --------------------------------- static exchange (legal-move walk) ----- */
 
 /** Least-valuable legal capture onto `square` for the side to move, if any. */
-function cheapestLegalCapture(pos: Chess, square: Square): NormalMove | null {
+export function cheapestLegalCapture(pos: Chess, square: Square): NormalMove | null {
   let best: NormalMove | null = null;
   let bestValue = Infinity;
   for (const [from, dests] of pos.allDests()) {
@@ -154,7 +154,9 @@ function cheapestLegalCapture(pos: Chess, square: Square): NormalMove | null {
     const v = PIECE_VALUES[pos.board.get(from)!.role];
     if (v < bestValue) {
       bestValue = v;
-      best = { from, to: square };
+      best = pos.board.pawn.has(from) && (square < 8 || square >= 56)
+        ? { from, to: square, promotion: 'queen' }
+        : { from, to: square };
     }
   }
   return best;
@@ -166,12 +168,13 @@ function cheapestLegalCapture(pos: Chess, square: Square): NormalMove | null {
  */
 export function seeSquare(pos: Chess, square: Square): number {
   const target = pos.board.get(square);
-  if (!target) return 0;
+  if (!target || target.color === pos.turn) return 0;
   const m = cheapestLegalCapture(pos, square);
   if (!m) return 0;
   const b = pos.clone();
   b.play(m);
-  return Math.max(0, PIECE_VALUES[target.role] - seeSquare(b, square));
+  const promotion = m.promotion ? PIECE_VALUES[m.promotion] - 1 : 0;
+  return Math.max(0, PIECE_VALUES[target.role] + promotion - seeSquare(b, square));
 }
 
 /**
@@ -186,7 +189,8 @@ export function seeCapture(pos: Chess, move: NormalMove): number {
   const captured = isEp ? 1 : PIECE_VALUES[victim!.role];
   const b = pos.clone();
   b.play(move);
-  return captured - seeSquare(b, move.to);
+  const promotion = move.promotion ? PIECE_VALUES[move.promotion] - 1 : 0;
+  return captured + promotion - seeSquare(b, move.to);
 }
 
 /* ----------------------------------------------------- tactical motifs --- */

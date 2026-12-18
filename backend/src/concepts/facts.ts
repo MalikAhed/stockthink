@@ -24,6 +24,11 @@ export type Fact =
   /* terminal */
   | { kind: 'delivers_mate' }
   | { kind: 'gives_stalemate' }
+  | { kind: 'draws_material' }
+  | { kind: 'double_attack'; attacker: PieceOn; targets: PieceOn[] }
+  | { kind: 'allows_double_attack'; reply: SanMove; targets: PieceOn[] }
+  | { kind: 'sacrifice_mate'; piece: Role; reply: SanMove; mate: SanMove }
+  | { kind: 'avoids_mate'; move: SanMove; reply?: SanMove; escape?: SanMove }
   /* what the played move achieves (good) */
   | { kind: 'wins_free_piece'; victim: PieceOn }
   | { kind: 'captures_higher'; victim: PieceOn; attacker: Role }
@@ -73,7 +78,7 @@ export type Fact =
   | { kind: 'missed_mate'; mateIn: number; move: SanMove }
   | { kind: 'missed_free_piece'; move: SanMove; victim: PieceOn }
   | { kind: 'missed_fork'; move: SanMove; targets: PieceOn[] }
-  | { kind: 'missed_pin'; move: SanMove; pinned: PieceOn }
+  | { kind: 'missed_pin'; move: SanMove; pinned: PieceOn; against: PieceOn }
   | { kind: 'missed_trap'; move: SanMove; piece: PieceOn }
   | { kind: 'missed_mate_threat'; move: SanMove }
   /* quiet best move explained by its own purpose (no tactical miss found) */
@@ -120,11 +125,16 @@ export type FactKind = Fact['kind'];
 const PRIORITY: Record<FactKind, number> = {
   delivers_mate: 0,
   gives_stalemate: 0,
+  draws_material: 0,
+  double_attack: 15.5,
+  allows_double_attack: 3.25,
+  sacrifice_mate: 1,
+  avoids_mate: 2.5,
   allows_mate: 1,
   missed_mate: 2,
   hangs_piece: 3,
   abandons_square: 3.5,
-  ignores_threat: 3.5,
+  ignores_threat: 3.1,
   allows_fork: 4,
   refutation: 5,
   invites_capture: 5.5,
