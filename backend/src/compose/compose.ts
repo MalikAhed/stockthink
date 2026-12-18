@@ -1,19 +1,16 @@
-/**
- * Stage-4 explanation composer, Mode A (V2 spec).
- *
- * Builds 1–3 sentence comments from the move's typed facts only. Structure is
- * enforced here, not hoped for:
- *  - bad moves: cause → consequence → what was better and WHY (R5)
- *  - good moves: purpose
- *  - zero facts: one short neutral sentence, never eval-speak (R3)
- * Engine lines never enter prose — they ship as clickable chips (R2).
- */
+/** Coaching built from claims the learner can check on either board. */
+import { compareBoards, doubleCheckExample, finalMate, laterDefense, matingReply, playedPurpose } from './evidence';
+import { renderDefense, renderFact, renderProblem } from './templates';
 import type { MoveReport } from '../analysis/report';
 import type { Fact } from '../concepts/facts';
-import { renderFact } from './templates';
+
 
 export interface VariationChip {
   label: string;
+  testReply?: boolean;
+  /** Last step is an illustrative legal move beyond the engine search. */
+  illustrativeEnd?: boolean;
+  explanation?: string;
   /** What this line shows — drives the walkthrough intro & button styling. */
   kind: 'best' | 'refutation';
   /** White-POV eval of the line (focus-mode eval bar). */
@@ -26,18 +23,16 @@ export interface VariationChip {
 
 export interface Comment {
   text: string;
-  /**
-   * Expansion tail — remaining facts, one sentence each. Formerly shown as an
-   * "Explain more" toggle; that UI was removed per user request (a better
-   * feature is planned). Still composed + tested so re-adding it is trivial.
-   */
+  reason: string;
+  alternative?: string;
+  /** Additional observations for the offline review tools. */
   more: string | null;
   chips: VariationChip[];
 }
 
 // exported for self-improvement/eval/score.ts — the truth harness must judge with the same
 // kind sets the composer speaks with (drift here would corrupt the eval)
-export const BAD_KINDS: Fact['kind'][] = ['hangs_piece', 'abandons_square', 'ignores_threat', 'allows_mate', 'allows_fork', 'allows_double_attack', 'refutation', 'invites_capture'];
+export const BAD_KINDS: Fact['kind'][] = ['contrast', 'hangs_piece', 'abandons_square', 'ignores_threat', 'allows_mate', 'allows_fork', 'allows_double_attack', 'refutation', 'invites_capture'];
 export const MISSED_KINDS: Fact['kind'][] = [
   'missed_mate',
   'avoids_mate',
@@ -50,255 +45,194 @@ export const MISSED_KINDS: Fact['kind'][] = [
 ];
 export const CONTEXT_KINDS: Fact['kind'][] = ['only_move', 'forced', 'second_candidate', 'hard_to_find', 'quiet_strength'];
 
-const isBad = (f: Fact): boolean => BAD_KINDS.includes(f.kind) || f.kind === 'regression';
-const isMissed = (f: Fact): boolean => MISSED_KINDS.includes(f.kind);
-const isPurpose = (f: Fact): boolean =>
-  !isBad(f) && !isMissed(f) && !CONTEXT_KINDS.includes(f.kind);
+const adverse = (m: MoveReport): boolean =>
+  ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(m.classification);
 
-/** Neutral one-liners for fact-less moves (R3 — short, never eval-speak).
- *  ≥6 rotating variants per tier, picked deterministically by ply so the same
- *  game always reads the same (C6). */
-const NEUTRAL: Partial<Record<MoveReport['classification'], string[]>> = {
-  best: [
-    'The most precise continuation.',
-    'Exactly the right move.',
-    'The strongest move in the position.',
-    'The top choice in this position.',
-    'The preferred continuation.',
-    'Right on target.',
-  ],
-  excellent: [
-    'A solid choice.',
-    'One of the best moves in this position.',
-    'Very strong play.',
-    'An excellent decision.',
-    'Hard to improve on this.',
-    'A fine move.',
-  ],
-  good: [
-    'A reasonable continuation.',
-    'A sensible move.',
-    'A perfectly playable choice.',
-    'Nothing wrong with this.',
-    'A sound, practical decision.',
-    'This keeps the game on course.',
-  ],
-};
+const isPurpose = (f: Fact): boolean => !BAD_KINDS.includes(f.kind)
+  && !MISSED_KINDS.includes(f.kind) && !CONTEXT_KINDS.includes(f.kind) && f.kind !== 'regression';
 
-/** The concrete engine-verified reply a bad move failed against (GM-4 gate). */
-const concreteReply = (facts: Fact[]): string | null => {
-  for (const f of facts) {
-    if (f.kind === 'hangs_piece') return f.capture.san;
-    if (f.kind === 'refutation') return f.moves[0]?.san ?? null;
-    if (f.kind === 'allows_mate' && f.firstMove) return f.firstMove.san;
-  }
-  return null;
-};
+const join = (...parts: (string | undefined | null)[]) => parts.filter(Boolean).join(' ');
+const sentence = (fact?: Fact) => fact ? renderFact(fact) ?? undefined : undefined;
+const facingMate = (m: MoveReport, ev: MoveReport['evalBefore']) =>
+  (ev.mate ?? 0) * (m.color === 'white' ? 1 : -1) < 0;
 
-/** "Develops the knight toward the center." → "develops the knight toward the center"
- *  (keeps the capital when the sentence starts with a SAN token or square). */
-const asClause = (s: string): string => {
-  // inner em-dashes would collide with the "The idea — … —" frame
-  const t = s.replace(/\.\s*$/, '').replace(/\s+—\s+/g, ', ');
-  // decap a leading English word ("Develops…", "A fair trade…") but never a
-  // SAN token or square name (those contain digits)
-  return /^(?:[A-Z][a-z]+|A)\b/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
-};
-
-export function composeComment(m: MoveReport): Comment {
-  const facts = m.facts;
-  const chips = buildChips(m);
-
-  if (m.classification === 'book') {
-    const purpose = facts.find(f => f.kind === 'positional' || f.kind === 'mate_threat');
-    const opening = m.openingName ? `Book: ${m.openingName}.` : 'A known book move.';
-    return { text: purpose ? `${opening} ${renderFact(purpose)}` : opening, more: null, chips: [] };
-  }
-
-  const sentence = (f: Fact | undefined): string | null => (f ? renderFact(f) : null);
-
-  const reply = m.replyLine?.sanPv[0];
-  const draw = facts.find(f => f.kind === 'gives_stalemate' || f.kind === 'draws_material');
-  const badFacts = facts.filter(isBad);
-  const missedFacts = facts.filter(isMissed);
-  // "a fair trade" is redundant next to "wins a piece" — keep the stronger story
-  const wonMaterial = facts.some(f => f.kind === 'wins_free_piece' || f.kind === 'captures_higher');
-  const purposeFacts = facts.filter(f => isPurpose(f) && !(wonMaterial && f.kind === 'trade'));
-
-  const used: Fact[] = [];
-  const parts: string[] = [];
-
-  const isBadMove =
-    m.classification === 'inaccuracy' ||
-    m.classification === 'mistake' ||
-    m.classification === 'blunder' ||
-    m.classification === 'miss';
-
-  if (m.classification === 'forced') {
-    parts.push('The only legal move.');
-  } else if (isBadMove) {
-    // R5: cause → consequence first
-    // Prefer the line the learner can actually replay. A loose piece on
-    // another square might be bait, not the reason the move falls short.
-    const cause = draw ?? badFacts.find(f => {
-      if (f.kind === 'regression') return false;
-      if (f.kind === 'hangs_piece' && reply && f.capture.san !== reply) return false;
-      if (f.kind === 'abandons_square' && missedFacts.some(x => x.kind === 'missed_fork')) return false;
+function matchesReply(f: Fact, reply?: string): boolean {
+  if (!reply) return true;
+  switch (f.kind) {
+    case 'contrast':
+    case 'allows_double_attack':
+    case 'abandons_square':
+    case 'invites_capture':
+      return f.reply.uci === reply;
+    case 'allows_fork':
+      return f.forkMove.uci === reply;
+    case 'hangs_piece':
+    case 'ignores_threat':
+      return f.capture.uci === reply;
+    case 'allows_mate':
+      return !f.firstMove || f.firstMove.uci === reply;
+    case 'refutation':
+      return f.moves[0]?.uci === reply;
+    default:
       return true;
-    }) ?? (!reply ? badFacts[0] : undefined);
-    if (cause) {
-      parts.push(sentence(cause)!);
-      used.push(cause);
-      // A capture can create a second threat. Show both stages of the
-      // tactic when they belong to the same verified reply.
-      if (cause.kind === 'ignores_threat' || cause.kind === 'hangs_piece') {
-        const follow = badFacts.find(f => f.kind === 'allows_double_attack' && f.reply.uci === cause.capture.uci);
-        if (follow) {
-          parts.push(sentence(follow)!);
-          used.push(follow);
-        }
-      }
-    } else if (reply && !missedFacts.length) {
-      parts.push(`The reply to watch for is ${reply}.`);
-    }
-    // GM-5 (book §4.2, Lasker): a miss is not a bad move — it let a better
-    // one go. Frame it that way before naming what was on the table.
-    if (m.classification === 'miss' && !cause && !parts.length)
-      parts.push('A decent move on its own — but the position offered more.');
-    // then what was better, and WHY (the best move's own facts)
-    const better = missedFacts[0];
-    if (better) {
-      parts.push(sentence(better)!);
-      used.push(better);
-    } else if (m.bestSan && !m.wasBest) {
-      parts.push(`${m.bestSan} was the better way.`);
-    }
-    // a bad move with no concrete facts at all: name the better move, say no more (R3)
-    if (parts.length === 0 && m.bestSan) parts.push(`${m.bestSan} was stronger here.`);
-    // GM-1: the move sat on the engine's own shortlist — soften the verdict
-    if (!reply && facts.some(f => f.kind === 'second_candidate'))
-      parts.push('A natural candidate, but it falls just short.');
-    // GM-2: the miss was a quiet tactical move — the hardest kind to spot
-    const htf = facts.find(f => f.kind === 'hard_to_find');
-    if (htf && !reply) {
-      parts.push(sentence(htf)!);
-      used.push(htf);
-    }
-  } else if (draw) {
-    parts.push(sentence(draw)!);
-    used.push(draw);
-  } else {
-    // good move: purpose (top 2 facts max)
-    const lead = facts.find(f => f.kind === 'only_move');
-    const matePayoff = facts.some(f => f.kind === 'sacrifice_mate');
-    if (lead && purposeFacts.length < 2 && (m.classification === 'great' || m.classification === 'brilliant')) {
-      parts.push(sentence(lead)!);
-      used.push(lead);
-    }
-    // a generic positional purpose never rides along once a concrete purpose
-    // carries the comment — it waits in "explain more" (trap-rook-file-kick)
-    const concrete = purposeFacts.filter(f => f.kind !== 'positional');
-    if (matePayoff) {
-      const offer = concrete.find(f => f.kind === 'sacrifice');
-      if (offer) {
-        parts.push(renderFact(offer)!);
-        used.push(offer);
-      }
-    }
-    for (const f of concrete.length ? concrete : purposeFacts) {
-      if (parts.length >= 2) break;
-      if (used.includes(f)) continue;
-      parts.push(sentence(f)!);
-      used.push(f);
-    }
-    // GM-2 praise side: quiet-strength garnish only when the text would
-    // otherwise be a single line — praise never stacks past the cap
-    const qs = facts.find(f => f.kind === 'quiet_strength');
-    if (qs && parts.length === 1 && !reply) {
-      parts.push(sentence(qs)!);
-      used.push(qs);
-    }
-    if (parts.length === 0) {
-      // GM-1: candidate framing beats a generic neutral line
-      const sc = !m.wasBest && facts.find(f => f.kind === 'second_candidate');
-      if (reply) {
-        parts.push(`Look at the reply ${reply} and plan how to respond.`);
-      } else if (sc) {
-        parts.push(sentence(sc)!);
-        used.push(sc);
-      } else {
-        const pool = NEUTRAL[m.classification];
-        if (pool) parts.push(pool[Math.floor(m.ply / 2) % pool.length]);
-      }
-    }
   }
-
-  // "explain more": remaining facts, one sentence each — but classification-aware.
-  // On a bad move, purpose facts must read as the (failed) intent, never as praise.
-  const remaining = facts.filter(f => !used.includes(f) && !CONTEXT_KINDS.includes(f.kind));
-  let rest: string[];
-  if (isBadMove) {
-    rest = remaining
-      .filter(f => !isPurpose(f))
-      .map(renderFact)
-      .filter((s): s is string => s !== null && !parts.includes(s));
-    const intent = remaining
-      .filter(isPurpose)
-      .map(renderFact)
-      .filter((s): s is string => s !== null)
-      .map(asClause);
-    if (intent.length)
-      rest.push(`The idea — ${intent.join('; ')} — doesn't make up for what this concedes.`);
-    // GM-4 (book §4.2, falsify before committing): on a real mistake whose
-    // move HAD an idea, coach the habit by naming the concrete test it failed.
-    const serious = m.classification === 'mistake' || m.classification === 'blunder';
-    const reply = serious && facts.some(isPurpose) ? m.replyLine?.sanPv[0] ?? concreteReply(facts) : null;
-    if (reply)
-      rest.push(
-        `The test this move had to pass was ${reply} — strong players spend most of their time looking for exactly this kind of answer before committing.`,
-      );
-  } else {
-    rest = remaining
-      .map(f =>
-        // a mate allowed by a GOOD move means the game was already beyond
-        // saving — frame it so the best try doesn't read like a blunder (P3)
-        f.kind === 'allows_mate'
-          ? `The game could not be saved either way — ${asClause(renderFact(f)!)}.`
-          : renderFact(f),
-      )
-      .filter((s): s is string => s !== null && !parts.includes(s));
-  }
-
-  return {
-    text: parts.join(' ') || 'Review the position before choosing your next move.',
-    more: rest.length ? rest.join(' ') : null,
-    chips,
-  };
 }
 
-function buildChips(m: MoveReport): VariationChip[] {
+export function composeComment(m: MoveReport): Comment {
+  const facts = m.facts.filter(f => matchesReply(f, m.replyLine?.uciPv[0]));
+  const contrast = facts.find(f => f.kind === 'contrast');
+  const reply = m.replyLine?.sanPv[0];
+  const forced = m.classification === 'forced';
+  const mate = facts.find(f => f.kind === 'allows_mate');
+  const alreadyLost = facingMate(m, m.evalBefore) && facingMate(m, m.evalAfter);
+  const draw = facts.find(f => f.kind === 'gives_stalemate' || f.kind === 'draws_material');
+  const missed = facts.find(f => MISSED_KINDS.includes(f.kind));
+  const chips = buildChips(m, alreadyLost || !!mate);
+  const shared = contrast?.defense?.what === 'answered' &&
+    contrast.defense.answer.uci === m.replyLine?.uciPv[1];
+  const defense = shared || (mate && !contrast?.defense)
+    ? laterDefense(m) : contrast && renderDefense(contrast);
+
+  function comment(reason: string, alternative?: string, more: string | null = null): Comment {
+    for (const chip of chips)
+      chip.explanation = chip.kind === 'refutation' ? reason : chip.testReply ? defense : alternative;
+    return { text: join(reason, alternative), reason, alternative, more, chips };
+  }
+
+  const end = facts.find(f => f.kind === 'delivers_mate');
+  if (end) {
+    const detail = finalMate(m);
+    return comment(detail ? `Checkmate — ${detail[0].toLowerCase()}${detail.slice(1)}` : 'Checkmate.');
+  }
+  if (alreadyLost) {
+    const side = m.color === 'white' ? 'White' : 'Black';
+    const note = forced ? `${m.san} is the only legal move.` : undefined;
+    const threat = reply?.endsWith('#') ? `${reply} delivers checkmate.`
+      : reply ? `The mating line starts with ${reply}.` : undefined;
+    return comment(join(note, `${side} was already facing forced mate.`, threat, matingReply(m)));
+  }
+  if (mate || reply?.endsWith('#')) {
+    const lead = sentence(mate) ?? `${reply} is immediate checkmate.`;
+    const escape = facts.find(f => f.kind === 'avoids_mate');
+    // A legal answer to a one-move mate is stronger evidence than a
+    // general property of the suggested move, such as developing a piece.
+    const line = m.lines[0];
+    const response = line?.sanPv[2] && line.uciPv[1] === m.replyLine?.uciPv[0] &&
+      line.uciPv[2] !== m.replyLine?.uciPv[1]
+      ? `After ${m.bestSan}, ${line.sanPv[1]} can be met with ${line.sanPv[2]}.` : undefined;
+    const alternative = defense ?? sentence(escape) ?? response ?? sentence(facts.find(f => f.kind === 'missed_mate'));
+    return comment(join(forced ? 'The only legal move.' : null, lead, matingReply(m)), alternative);
+  }
+  if (draw) return comment(renderFact(draw)!, adverse(m) ? sentence(missed) : undefined);
+  if (forced) return comment('The only legal move.');
+  if (m.classification === 'book') {
+    const idea = facts.find(f => f.kind === 'mate_threat');
+    const opening = m.openingName ? `Book: ${m.openingName}.` : 'A known book move.';
+    return comment(join(opening, sentence(idea) ?? playedPurpose(m)));
+  }
+  if (adverse(m)) {
+    const attack = facts.find(f => f.kind === 'allows_fork' || f.kind === 'allows_double_attack');
+    const other = facts.find(f => BAD_KINDS.includes(f.kind) && f.kind !== 'contrast'
+      && !(f.kind === 'abandons_square' && missed?.kind === 'missed_fork'));
+    const evidence = contrast ? renderProblem(contrast) ?? undefined : undefined;
+    const example = !attack && !other && !evidence && doubleCheckExample(m);
+    const chip = chips.find(c => c.kind === 'refutation');
+    if (example && chip) {
+      chip.sanPv = [...chip.sanPv, example.move.san];
+      chip.uciPv = [...chip.uciPv, example.move.uci];
+      chip.illustrativeEnd = true;
+      return comment(example.reason, example.alternative ?? defense);
+    }
+    const boards = compareBoards(m, contrast?.problem);
+    const tactic = missed && missed.kind !== 'missed_idea' ? sentence(missed) : undefined;
+    const counter = contrast?.defense?.what === 'answered' && !shared ? undefined : defense;
+    const specific = contrast?.defense?.what === 'check' ? undefined : counter;
+    const idea = missed?.kind === 'missed_idea' ? missed.ideas[0] : undefined;
+    // A true observation about development or center control does not
+    // explain why a tactical loss disappears. Keep it for quiet positions.
+    const concrete = idea && ['wins_material', 'captures', 'prepares'].includes(idea.what);
+    const quiet = idea?.what === 'positional' && ['mobility_gain', 'center_gain', 'develops'].includes(idea.fact.kind);
+    const fallback = attack || evidence || other
+      ? concrete ? sentence(missed) : undefined
+      : quiet ? boards.alternative : sentence(missed) ?? boards.alternative;
+    const alternative = tactic && (missed?.kind === 'missed_mate' || missed?.kind === 'missed_fork') ? tactic
+      : specific ?? boards.defense ?? defense ?? tactic ?? fallback;
+    const line = contrast?.problem?.what === 'line' ? contrast.problem : undefined;
+    const victim = line?.victim;
+    const capture = facts.find(f => f.kind === 'ignores_threat' || f.kind === 'hangs_piece');
+    const loss = facts.find(f => f.kind === 'refutation');
+    let reason = sentence(attack) ?? evidence ?? sentence(other);
+    if (contrast?.defense?.what === 'avoid_fork') {
+      const { target } = contrast.defense;
+      const fork = `${reply} checks the king and attacks the ${target.role} on ${target.square}.`;
+      reason = join(fork, contrast.problem?.what === 'line'
+        ? `In this line, ${contrast.problem.via.san} takes the ${target.role}.` : undefined);
+    } else if (contrast?.mateLine?.length) {
+      reason = join(`${reply} starts a mating attack in this line.`, matingReply(m));
+    } else if (contrast?.problem?.what === 'skewer' || contrast?.problem?.what === 'sacrifice'
+        || (contrast?.problem?.what === 'line' && contrast.problem.discovered)) {
+      reason = evidence;
+    } else if (capture && attack && attack.kind === 'allows_double_attack') {
+      reason = join(sentence(capture), sentence(attack));
+    } else if (attack?.kind === 'allows_double_attack' && loss?.lossRole &&
+        line && victim?.role === loss.lossRole && loss.moves.some(move => move.uci === line.via.uci)) {
+      // A double attack can force a concession elsewhere. State what was
+      // actually taken instead of implying that either target must fall.
+      reason = join(sentence(loss), sentence(attack));
+    } else if (capture && !attack && contrast?.problem?.what === 'line' &&
+        contrast.problem.via.uci === contrast.reply.uci && !contrast.problem.given.length) {
+      reason = sentence(capture);
+    } else if (attack && contrast?.problem?.what === 'line' && contrast.problem.via.uci !== contrast.reply.uci &&
+        attack.targets.some(p => p.square === victim?.square)) {
+      const { victim, via } = contrast.problem;
+      reason = join(reason, `In this line, ${via.san} takes the ${victim.role} on ${victim.square}.`);
+    }
+    if (missed?.kind === 'missed_fork' && !attack && !evidence && !other) return comment(alternative!);
+    reason ??= boards.reason ?? sentence(facts.find(f => f.kind === 'regression'));
+    // Give the alternative alone when it explains the missed opportunity.
+    // Avoid inventing an unrelated defect just to fill a paragraph.
+    if (!reason && alternative) return comment(alternative);
+    const prompt = m.bestSan ? `Compare the replies to ${m.san} and ${m.bestSan}.` : '';
+    return comment(reason ?? join('No clear tactical cause was found.', prompt), alternative);
+  }
+
+  const won = facts.some(f => f.kind === 'wins_free_piece' || f.kind === 'captures_higher');
+  const purpose = facts.filter(f => isPurpose(f) && !(won && f.kind === 'trade'));
+  const concrete = purpose.filter(f => f.kind !== 'positional');
+  if (!concrete.length && (!purpose.length || purpose.every(f => f.kind === 'positional' &&
+      ['center_gain', 'develops', 'mobility_gain'].includes(f.fact.kind)))) {
+    const observed = playedPurpose(m);
+    if (observed) return comment(observed);
+  }
+  const lead = (concrete.length ? concrete : purpose).slice(0, 2);
+  if (lead[0]?.kind === 'traps_piece' && lead[1]?.kind === 'wins_tempo') lead.pop();
+  if (lead[0]?.kind === 'positional' && lead[1]?.kind === 'positional'
+      && lead[1].fact.kind === 'center_gain') lead.pop();
+  const payoff = concrete.find(f => f.kind === 'sacrifice_mate');
+  if (payoff) return comment(join(sentence(concrete.find(f => f.kind === 'sacrifice')), sentence(payoff)));
+  const more = purpose.filter(f => !lead.includes(f)).map(renderFact).join(' ') || null;
+  const main = join(...lead.map(renderFact)) || playedPurpose(m) || 'No immediate tactic stands out.';
+  return comment(main, undefined, more);
+}
+
+function buildChips(m: MoveReport, mating: boolean): VariationChip[] {
   const chips: VariationChip[] = [];
-  if (m.facts.some(f => f.kind === 'delivers_mate')) return chips;
-  if (!m.wasBest && m.bestSan && m.lines[0]?.sanPv.length)
-    chips.push({
-      label: `Best: ${m.bestSan}`,
-      kind: 'best',
-      eval: m.lines[0].eval,
-      sanPv: m.lines[0].sanPv,
-      uciPv: m.lines[0].uciPv,
-      fen: m.fenBefore,
-    });
+  if (m.classification === 'book' || m.facts.some(f => f.kind === 'delivers_mate')) return chips;
+  const best = m.lines[0];
+  if (!m.wasBest && m.bestSan && best?.sanPv.length)
+    chips.push({ label: `Best: ${m.bestSan}`, kind: 'best', ...best, fen: m.fenBefore });
   const reply = m.replyLine;
-  if (reply?.sanPv.length && ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(m.classification)) {
-    chips.push({
-      label: `Reply: ${reply.sanPv[0]}`,
-      kind: 'refutation',
-      ...reply,
-      fen: m.fenAfter,
-    });
-  } else if (m.wasBest && reply && m.bestSan && m.bestUci && !m.facts.some(f => f.kind === 'forced')) {
-    // Match the move and the follow-up named by the coach, even when
-    // searches before and after the move found different continuations.
+  if (reply?.sanPv.length && (adverse(m) || mating)) {
+    chips.push({ label: `Reply: ${reply.sanPv[0]}`, kind: 'refutation', ...reply, fen: m.fenAfter });
+    const test = m.defenseLine;
+    // Conditional search is scored two moves into this line. Using that
+    // score for the starting board would misrepresent the alternative.
+    if (test && test.uciPv.slice(0, 3).some((uci, i) => best?.uciPv[i] !== uci))
+      chips.push({
+        label: `Test ${test.sanPv[1]} after ${test.sanPv[0]}`,
+        kind: 'best', testReply: true, fen: m.fenBefore, sanPv: test.sanPv, uciPv: test.uciPv,
+      });
+  } else if (m.wasBest && reply && m.bestSan && m.bestUci && m.classification !== 'forced') {
     chips.push({
       label: 'Show continuation', kind: 'best', eval: reply.eval, fen: m.fenBefore,
       sanPv: [m.bestSan, ...reply.sanPv].slice(0, 10),

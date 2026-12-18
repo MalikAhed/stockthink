@@ -3,6 +3,8 @@
  * UCI protocol layer, using a Node child-process transport in place of the
  * browser Worker (same engine file, same line protocol).
  */
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Engine, parseInfo } from '@backend/engine/engine';
 import { parseGame } from '@backend/analysis/pgn';
@@ -12,6 +14,9 @@ import { EnginePool } from '@backend/engine/pool';
 import { ChildProcessTransport, setupEngineFiles } from './helpers/transport';
 
 let enginePath: string;
+afterAll(() => {
+  if (enginePath) rmSync(dirname(enginePath), { recursive: true, force: true });
+});
 beforeAll(() => {
   enginePath = setupEngineFiles();
 });

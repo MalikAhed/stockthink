@@ -1,12 +1,13 @@
 /** One lazy Stockfish worker and a bounded position cache per review. */
 import { Chess, normalizeMove } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
-import { makeSan } from 'chessops/san';
+import { makeSanAndPlay } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 import type { NormalMove } from 'chessops/types';
 import type { Ply } from './analysis/pgn';
 import type { MoveReport } from './analysis/report';
 import { reconcileMate } from './analysis/refine';
+import { defenseProbe, optionalDefense } from './analysis/defense';
 import { Engine, WorkerTransport, type PositionAnalysis } from './engine/engine';
 
 const LIVE_NODES = 75_000;
@@ -64,10 +65,9 @@ export async function liveMoveReport(
   const pos = Chess.fromSetup(parseFen(fenBefore).unwrap()).unwrap();
   const move = normalizeMove(pos, rawMove) as NormalMove; // castling → king-takes-rook
   if (!pos.isLegal(move)) return null;
-  const san = makeSan(pos, move);
   const color = pos.turn;
   const after = pos.clone();
-  after.play(move);
+  const san = makeSanAndPlay(after, move);
   const fenAfter = makeFen(after.toSetup());
   const ply: Ply = {
     ply: plyIndex,
@@ -86,7 +86,14 @@ export async function liveMoveReport(
     import('./analysis/report'),
   ]);
   signal.throwIfAborted();
-  return buildMoveReport(ply, reconcileMate(ply, beforeAnalysis, afterAnalysis), afterAnalysis);
+  const before = reconcileMate(ply, beforeAnalysis, afterAnalysis);
+  const probe = defenseProbe(ply, before, afterAnalysis);
+  // Fully cached exploration should stay instant without spawning a new worker.
+  const defense = probe && (engine || cache.has(probe.fen))
+    ? await optionalDefense(analyzeLive(probe.fen, signal), signal)
+    : undefined;
+  signal.throwIfAborted();
+  return buildMoveReport(ply, before, afterAnalysis, undefined, false, defense);
 }
 
 /** Cancel active and queued work when leaving the review. */

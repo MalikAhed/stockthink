@@ -6,6 +6,7 @@
  * the composer and the Mode B verifier share one whitelist.
  */
 import type { Role } from 'chessops/types';
+import type { Contrast } from './contrast';
 import type { PositionalFact, RegressionFact } from './positional';
 
 /** A move as both notations — SAN for prose, UCI for board playback. */
@@ -21,6 +22,7 @@ export interface PieceOn {
 }
 
 export type Fact =
+  | Contrast
   /* terminal */
   | { kind: 'delivers_mate' }
   | { kind: 'gives_stalemate' }
@@ -123,6 +125,7 @@ export type FactKind = Fact['kind'];
  * by this.
  */
 const PRIORITY: Record<FactKind, number> = {
+  contrast: 1.25,
   delivers_mate: 0,
   gives_stalemate: 0,
   draws_material: 0,

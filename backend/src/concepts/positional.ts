@@ -69,7 +69,7 @@ function pawnShieldCount(board: Board, color: Color): number {
 }
 
 /** Is the pawn of `color` on `sq` passed (no enemy pawns ahead on file ±1)? */
-function isPassedPawn(board: Board, color: Color, sq: Square): boolean {
+export function isPassedPawn(board: Board, color: Color, sq: Square): boolean {
   const f = fileOf(sq);
   const r = rankOf(sq);
   for (const esq of board.pieces(opposite(color), 'pawn')) {

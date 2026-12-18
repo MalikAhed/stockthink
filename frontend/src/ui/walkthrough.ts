@@ -17,6 +17,7 @@ import { pinsCreatedEx, materialDiff } from '@backend/concepts/primitives';
 import { PIECE_VALUES } from '@backend/concepts/board';
 import { positionalPurposes } from '@backend/concepts/positional';
 import type { PositionalFact } from '@backend/concepts/positional';
+import { mateDetail } from '@backend/compose/evidence';
 import { composeComment } from '@backend/compose/compose';
 import type { MoveReport } from '@backend/analysis/report';
 import { badgeUrl, CLASS_COLORS } from './badges';
@@ -129,7 +130,7 @@ const outcomeClause = (o: LineOutcome): string =>
 /** Friendly lead-ins so consecutive steps don't read like a metronome. */
 const YOUR_LEADS = ['You play', 'Now', 'Then comes', 'And now'];
 const OPP_LEADS = [
-  'The expected reply is',
+  'One reply is',
   'The reply in this line is',
   'The line continues with',
   'The opponent tries',
@@ -284,7 +285,7 @@ function describeMove(
 
   if (mate) {
     const cap = victim ? `taking the ${ROLE_NAME[victim.role]} on ${SQUARE(move.to)} and delivering ` : '';
-    return `${lead} ${san} — ${cap}checkmate, the game would end right here!`;
+    return `${lead} ${san} — ${cap}checkmate. ${mateDetail(after)}`;
   }
 
   let clauses: string[];
@@ -336,7 +337,11 @@ export function buildWalkthrough(
   // Replay the line before naming its outcome.
   const outcome = lineOutcome(chip.fen, chip.uciPv);
   let intro: string;
-  if (chip.kind === 'best') {
+  if (chip.testReply) {
+    intro = chip.explanation ?? `Try ${firstSan}. What changes if the opponent still plays ${chip.sanPv[1]}?`;
+  } else if (chip.explanation && !playedWasFine) {
+    intro = chip.explanation;
+  } else if (chip.kind === 'best') {
     const opener = firstSan === playedSan
       ? `You found ${firstSan}`
       : playedWasFine
@@ -374,7 +379,8 @@ export function buildWalkthrough(
     const san = makeSan(pos, move);
     const yours = youAreFirstMover ? i % 2 === 0 : i % 2 === 1;
     const confident = i < CONFIDENT_PLIES;
-    const caption = confident
+    const example = chip.illustrativeEnd && i === plies - 1;
+    const caption = confident || example
       ? describeMove(pos, move, san, yours, i)
       : `The engine continues with ${san}.`;
     pos.play(move);
@@ -388,8 +394,9 @@ export function buildWalkthrough(
       },
       caption,
       // the honesty note shows once, on the first beyond-our-depth step (W3)
-      note:
-        i === CONFIDENT_PLIES
+      note: example
+        ? 'One legal continuation beyond the engine line.'
+        : i === CONFIDENT_PLIES
           ? 'After 3 moves, the remaining steps show the continuation without commentary.'
           : undefined,
       side: yours ? 'you' : 'opponent',
@@ -428,17 +435,17 @@ export function renderSpotlightCard(
     <div class="spotlight-card ${kind}">
       <div class="spot-head">
         <span class="spot-tag">${kind === 'best' ? 'Best move' : 'Opponent’s reply'}</span>
-        <button class="spot-exit" title="Back to the game (Esc)">✕</button>
+        <button class="spot-exit" aria-label="Return to game" title="Back to the game (Esc)">✕</button>
       </div>
       <div class="spot-title">${renderRich(title, [steps[0].fen])}</div>
       <div class="spot-caption ${step.side}">${renderRich(step.caption, [i > 0 ? steps[i - 1].fen : steps[0].fen, step.fen])}</div>
       ${step.note ? `<div class="spot-note">${esc(step.note)}</div>` : ''}
       <div class="spot-dots">${dots}</div>
       <div class="spot-controls">
-        <button class="spot-btn" data-nav="prev" ${i === 0 ? 'disabled' : ''}>◀ Back</button>
-        <button class="spot-btn primary" data-nav="next">${last ? '✓ Got it' : 'Next ▶'}</button>
+        <button class="spot-btn" data-nav="prev" ${i === 0 ? 'disabled' : ''}>← Back</button>
+        <button class="spot-btn primary" data-nav="next">${last ? 'Done' : 'Next →'}</button>
       </div>
-      <div class="spot-hint">← → to step · Esc to return · or just move a piece to try your own idea</div>
+      <div class="spot-hint">Move a piece to try your own idea.</div>
     </div>`;
   el.querySelector('.spot-exit')?.addEventListener('click', on.exit);
   el.querySelectorAll<HTMLButtonElement>('.spot-dot').forEach(b =>
@@ -478,7 +485,7 @@ export function renderTryCard(
       </div>
       ${body}
       <div class="spot-controls">
-        <button class="spot-btn" data-nav="undo" ${m ? '' : 'disabled'}>◀ Undo</button>
+        <button class="spot-btn" data-nav="undo" ${m ? '' : 'disabled'}>← Undo</button>
         <button class="spot-btn primary" data-nav="back">↩ Back to the best line</button>
       </div>
       <div class="spot-hint">keep moving pieces — every move gets rated</div>

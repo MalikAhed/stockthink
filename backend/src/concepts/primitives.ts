@@ -147,17 +147,27 @@ export function isTrapped(pos: Chess, square: Square): boolean {
 
 /** Least-valuable legal capture onto `square` for the side to move, if any. */
 export function cheapestLegalCapture(pos: Chess, square: Square): NormalMove | null {
+  const { board, turn } = pos;
+  const victim = board.get(square);
+  const ep = square === pos.epSquare && !victim;
+  if (!ep && (!victim || victim.color === turn || victim.role === 'king')) return null;
+  // Most pieces have no attackers. Generating every legal move to discover
+  // that on each SEE call is the dominant cost of the board scans.
+  const candidates = attackersTo(board, square, turn, board.occupied);
+  if (candidates.isEmpty()) return null;
+  const ctx = pos.ctx();
   let best: NormalMove | null = null;
   let bestValue = Infinity;
-  for (const [from, dests] of pos.allDests()) {
-    if (!dests.has(square)) continue;
-    const v = PIECE_VALUES[pos.board.get(from)!.role];
-    if (v < bestValue) {
-      bestValue = v;
-      best = pos.board.pawn.has(from) && (square < 8 || square >= 56)
-        ? { from, to: square, promotion: 'queen' }
-        : { from, to: square };
-    }
+  for (const from of candidates) {
+    const role = board.get(from)!.role;
+    if (PIECE_VALUES[role] >= bestValue || (ep && role !== 'pawn')) continue;
+    const capture: NormalMove = role === 'pawn' && (square < 8 || square >= 56)
+      ? { from, to: square, promotion: 'queen' }
+      : { from, to: square };
+    if (!pos.isLegal(capture, ctx)) continue;
+    best = capture;
+    bestValue = PIECE_VALUES[role];
+    if (role === 'pawn') break;
   }
   return best;
 }

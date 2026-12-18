@@ -44,7 +44,22 @@ export function classifyMove(
   if (has(facts, 'forced')) return 'forced';
   if (has(facts, 'delivers_mate')) return 'best';
 
+  // Mate scores retain their sign in White's perspective. In a position
+  // already lost by force, the chance curve is nearly flat. Only criticize
+  // a shorter defense when a scored alternative actually lasts longer.
+  const beforeMate = m.evalBefore.mate;
+  const afterMate = m.evalAfter.mate;
+  const against = m.color === 'black' ? 1 : -1;
+  if (beforeMate && afterMate && Math.sign(beforeMate) === against && Math.sign(afterMate) === against) {
+    if (!m.wasBest && Math.abs(afterMate) < Math.abs(beforeMate)) return 'inaccuracy';
+    return 'best';
+  }
+
   const drop = m.winDrop;
+  // A newly discovered mating attack against the mover can cost only a
+  // couple of points on the saturated chance curve. Don't praise it.
+  const matedSoon = afterMate !== undefined && Math.sign(afterMate) === against;
+  if (matedSoon && !m.wasBest && drop <= 5) return 'inaccuracy';
   // Named openings include unsound gambits and traps, not just sound moves.
   if (isBook && drop <= 5) return 'book';
   const afterPov = povPercent(m.color, m.winPercentAfter);
@@ -76,8 +91,6 @@ export function classifyMove(
   // — still completely winning after the move, or completely lost before it —
   // the drop barely changes the expected result, so the label softens one
   // step. Never softened into a forced mate against the mover.
-  const matedSoon =
-    m.evalAfter.mate !== undefined && (m.color === 'white' ? m.evalAfter.mate < 0 : m.evalAfter.mate > 0);
   if ((afterPov >= 80 || beforePov <= 20) && !matedSoon) {
     if (verdict === 'blunder') verdict = 'mistake';
     else if (verdict === 'mistake') verdict = 'inaccuracy';
@@ -85,18 +98,3 @@ export function classifyMove(
   }
   return verdict;
 }
-
-/** Heuristic weights used only for StockThink’s game-level accuracy estimate. */
-export const classificationScore: Record<Classification, number> = {
-  brilliant: 1,
-  great: 1,
-  best: 1,
-  excellent: 0.9,
-  good: 0.65,
-  book: 1,
-  forced: 1,
-  inaccuracy: 0.4,
-  mistake: 0.2,
-  miss: 0.2,
-  blunder: 0,
-};

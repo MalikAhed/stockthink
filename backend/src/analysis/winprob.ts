@@ -5,8 +5,8 @@
  *  - lichess lila ui/lib/src/ceval/winningChances.ts (sigmoid, clamps, mate mapping)
  *  - https://lichess.org/page/accuracy (move accuracy curve)
  *
- * Game accuracy uses StockThink’s classification-score average. See
- * classify.ts for its weights.
+ * Game accuracy combines local volatility with the harmonic mean.
+ * This is an estimate of move quality, not a player rating.
  *
  * Everything downstream (eval bar, classification ladder, accuracy, graph)
  * speaks win-probability, never raw centipawns. All evals are stored from
@@ -85,3 +85,40 @@ export const toWhitePov = (sideToMove: 'white' | 'black', ev: EvalScore): EvalSc
   sideToMove === 'white'
     ? ev
     : { cp: ev.cp !== undefined ? -ev.cp : undefined, mate: ev.mate !== undefined ? -ev.mate : undefined };
+
+interface ScoredMove {
+  color: 'white' | 'black';
+  evalBefore: EvalScore;
+  winPercentAfter: number;
+  accuracy: number;
+}
+
+/**
+ * Based on the method published at https://lichess.org/page/accuracy.
+ * A mistake that changes the game should matter more than an uneventful
+ * endgame move. Bound the spread so neither a quiet nor a volatile window
+ * can dominate. Use the color of each ply for games that start with Black.
+ */
+export function gameAccuracy(moves: readonly ScoredMove[], color: ScoredMove['color']): number {
+  if (!moves.length) return 100;
+  const chances = [winPercent(moves[0].evalBefore), ...moves.map(m => m.winPercentAfter)];
+  const width = clamp(Math.floor(moves.length / 10), 2, 8);
+  let count = 0, totalWeight = 0, weighted = 0, reciprocals = 0;
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i];
+    if (m.color !== color) continue;
+    // Share the first complete window across the opening plies.
+    const start = Math.max(0, i + 2 - width);
+    const window = chances.slice(start, start + width);
+    const mean = window.reduce((a, b) => a + b, 0) / width;
+    const variance = window.reduce((a, b) => a + (b - mean) ** 2, 0) / width;
+    const weight = clamp(Math.sqrt(variance), 0.5, 12);
+    weighted += weight * m.accuracy;
+    totalWeight += weight;
+    reciprocals = m.accuracy === 0 ? Infinity : reciprocals + 1 / m.accuracy;
+    count++;
+  }
+  if (!count) return 100; // The UI displays a dash when this side never moved.
+  const harmonic = count / reciprocals;
+  return Math.round(10 * (weighted / totalWeight + harmonic) / 2) / 10;
+}

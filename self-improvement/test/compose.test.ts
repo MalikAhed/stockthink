@@ -69,9 +69,9 @@ describe('composeComment — bad moves (cause → consequence → better)', () =
     assertNoPvDump(c.text);
   });
 
-  it('a blunder with no concrete fact names the better move and stops (R3)', () => {
+  it('marks an unsupported diagnosis as uncertain and suggests a comparison', () => {
     const c = composeComment(move({ facts: [] }));
-    expect(c.text).toBe('Qe3 was the better way.');
+    expect(c.text).toBe('No clear tactical cause was found. Compare the replies to Qh6 and Qe3.');
     assertNoEvalSpeak(c.text);
   });
 
@@ -85,66 +85,57 @@ describe('composeComment — bad moves (cause → consequence → better)', () =
         ],
       }),
     );
-    // purpose facts may only appear inside the concessive "The idea —" frame
-    expect(c.more).not.toBeNull();
-    expect(c.more!).toMatch(/^The idea — /);
-    expect(c.more!).toContain("doesn't make up for");
-    // and never as standalone praise sentences
-    expect(c.more!).not.toMatch(/(^|\. )Develops /);
-    expect(c.more!).not.toMatch(/(^|\. )Defends /);
-    assertNoEvalSpeak(c.text + ' ' + c.more!);
+    expect(c.more).toBeNull();
+    expect(c.text).not.toMatch(/develop|protect/i);
+    expect(c.text).toContain('Rxc3');
+    assertNoEvalSpeak(c.text);
   });
 
-  it('"explain more" on a bad move leads with remaining negative facts', () => {
-    const c = composeComment(
-      move({
-        facts: [
-          hangFact,
-          missedFact,
-          { kind: 'missed_mate', move: { san: 'Qh7#', uci: 'h6h7' } } as Fact,
-          { kind: 'positional', fact: { kind: 'center_gain' } },
-        ],
-      }),
-    );
-    // hang + missed_fork go to the main text; missed_mate must come before the intent frame
-    expect(c.more).not.toBeNull();
-    const idea = c.more!.indexOf('The idea —');
-    expect(idea).toBeGreaterThan(0);
+  it('excludes unrelated threats even when another capture ranks higher', () => {
+    const c = composeComment(move({
+      facts: [
+        hangFact,
+        { kind: 'ignores_threat', piece: { role: 'bishop', square: 'g5' },
+          capture: { san: 'hxg5', uci: 'h6g5' } },
+      ],
+      replyLine: { eval: { cp: -300 }, sanPv: ['hxg5'], uciPv: ['h6g5'] },
+    }));
+    expect(c.reason).toContain('bishop on g5');
+    expect(c.reason).toContain('hxg5');
+    expect(c.text + c.more).not.toMatch(/Rxc3|knight/);
   });
 
-  it('falsify-coaching names the failed test on a serious mistake with an idea (GM-4)', () => {
-    const c = composeComment(
-      move({
-        classification: 'mistake',
-        facts: [hangFact, { kind: 'positional', fact: { kind: 'develops', role: 'knight', square: 'f3' } }],
-      }),
-    );
-    expect(c.more).toContain('The test this move had to pass was Rxc3');
-    expect(c.more).toContain('before committing');
+  it('keeps the explanation and the alternative separate for the interface', () => {
+    const c = composeComment(move({ facts: [hangFact, missedFact] }));
+    expect(c.text).toBe(`${c.reason} ${c.alternative}`);
+    expect(c.reason).toContain('Rxc3');
+    expect(c.alternative).toContain('Nd4');
+    expect(c.reason).not.toContain('Nd4');
   });
 
-  it('falsify-coaching never preaches on inaccuracies or idea-less moves (GM-4)', () => {
-    const inacc = composeComment(
-      move({
-        classification: 'inaccuracy',
-        winDrop: 8,
-        facts: [hangFact, { kind: 'positional', fact: { kind: 'develops', role: 'knight', square: 'f3' } }],
-      }),
-    );
-    expect(inacc.more ?? '').not.toContain('The test this move had to pass');
-    const noIdea = composeComment(move({ classification: 'mistake', facts: [hangFact] }));
-    expect(noIdea.more ?? '').not.toContain('The test this move had to pass');
+  it('cancels matching captures before describing the material cost', () => {
+    const c = composeComment(move({
+      facts: [{ kind: 'contrast', reply: { san: 'Qb3', uci: 'd1b3' },
+        best: { san: 'Qe3', uci: 'd2e3' }, problem: {
+          what: 'line', via: { san: 'Qxb4', uci: 'b3b4' },
+          victim: { role: 'queen', square: 'b4' },
+          taken: ['queen', 'pawn', 'pawn', 'pawn'], given: ['queen', 'pawn'],
+        },
+      }],
+    }));
+    expect(c.text).toContain('two pawns');
+    expect(c.text).not.toMatch(/wins the queen|a pawn and a pawn/);
   });
 
-  it('a miss leads with the Lasker frame, never with blame (GM-5)', () => {
+  it('names a missed opportunity without blaming an unproven error', () => {
     const c = composeComment(
       move({ classification: 'miss', winDrop: 12, winPercentAfter: 80, facts: [missedFact] }),
     );
-    expect(c.text).toMatch(/^A decent move on its own — but the position offered more\./);
+    expect(c.text).toBe('Nd4 would have forked the king and the queen on d7.');
     const withCause = composeComment(
       move({ classification: 'miss', winDrop: 12, facts: [hangFact, missedFact] }),
     );
-    expect(withCause.text).not.toContain('A decent move'); // a concrete cause leads instead
+    expect(withCause.reason).toContain('Rxc3');
   });
 
   it('material gains are limited to the analyzed line', () => {
@@ -155,7 +146,7 @@ describe('composeComment — bad moves (cause → consequence → better)', () =
         ],
       }),
     );
-    expect(c.text).toBe('Qb4+ was the better way — it would have won the bishop in this line.');
+    expect(c.text).toBe('Qb4+ would have won the bishop in this line.');
   });
 
   it('non-best moves carry a Best-line chip instead of a PV in prose', () => {
@@ -188,22 +179,24 @@ describe('composeComment — good moves (purpose)', () => {
     assertNoEvalSpeak(c.text);
   });
 
-  it('fact-less good move gets one short neutral sentence, rotated deterministically (R3/C6)', () => {
+  it('same evidence gives the same verdict regardless of move number', () => {
     const c = composeComment(move({ classification: 'good', winDrop: 3, facts: [] }));
     expect(c.text.length).toBeGreaterThan(0);
     expect(c.text.length).toBeLessThan(60);
     // deterministic: same ply → same sentence
     expect(composeComment(move({ classification: 'good', winDrop: 3, facts: [] })).text).toBe(c.text);
-    // rotating: a different move number gets a different variant
     const other = composeComment(move({ ply: 11, classification: 'good', winDrop: 3, facts: [] }));
-    expect(other.text).not.toBe(c.text);
+    expect(other.text).toBe(c.text);
     assertNoEvalSpeak(c.text);
   });
 
-  it('a best try in a lost position frames the allowed mate as unavoidable (P3)', () => {
+  it.each(['forced', 'best', 'inaccuracy'] as const)('shows the existing mating threat on a %s move', classification => {
     const c = composeComment(
       move({
-        classification: 'good',
+        classification,
+        evalBefore: { mate: -3 },
+        evalAfter: { mate: -2 },
+        replyLine: { eval: { mate: -2 }, sanPv: ['Qb8+'], uciPv: ['b2b8'] },
         winDrop: 2,
         facts: [
           { kind: 'defends_piece', piece: { role: 'bishop', square: 'd3' } } as Fact,
@@ -211,14 +204,17 @@ describe('composeComment — good moves (purpose)', () => {
         ],
       }),
     );
-    expect(c.more).toContain('could not be saved either way');
-    expect(c.more).not.toMatch(/^This allows a forced mate/);
+    expect(c.text).toContain('White was already facing forced mate.');
+    expect(c.text).toContain('Qb8+');
+    expect(c.text).not.toMatch(/protects|allows|better|saved/);
+    if (classification === 'forced') expect(c.text).toContain('only legal move');
+    expect(c.chips.some(chip => chip.kind === 'refutation')).toBe(true);
   });
 
-  it('second_candidate frames a near-best move instead of the neutral pool (GM-1)', () => {
+  it('a candidate ranking is never presented as an explanation', () => {
     const sc = { kind: 'second_candidate', best: { san: 'Qe3', uci: 'd2e3' } } as Fact;
     const c = composeComment(move({ classification: 'good', winDrop: 4, facts: [sc] }));
-    expect(c.text).toBe('One of the main candidate moves here — only Qe3 promised a bit more.');
+    expect(c.text).toBe('No immediate tactic stands out.');
     // but a real purpose fact still outranks it
     const c2 = composeComment(
       move({
@@ -231,7 +227,7 @@ describe('composeComment — good moves (purpose)', () => {
     expect(c2.more ?? '').not.toContain('candidate'); // context fact, never spilled into "more"
   });
 
-  it('second_candidate softens an inaccuracy verdict (GM-1)', () => {
+  it('acknowledges uncertainty on an inaccuracy without a proven cause', () => {
     const c = composeComment(
       move({
         classification: 'inaccuracy',
@@ -239,11 +235,12 @@ describe('composeComment — good moves (purpose)', () => {
         facts: [{ kind: 'second_candidate', best: { san: 'Qe3', uci: 'd2e3' } } as Fact],
       }),
     );
-    expect(c.text).toContain('Qe3 was the better way.');
-    expect(c.text).toContain('A natural candidate, but it falls just short.');
+    expect(c.text).toContain('No clear tactical cause was found.');
+    expect(c.text).toContain('Qe3');
+    expect(c.text).not.toMatch(/better|candidate/);
   });
 
-  it('hard_to_find softens the verdict on a quiet missed tactic (GM-2)', () => {
+  it('focuses on the missed tactical idea even when the move is hard to find', () => {
     const c = composeComment(
       move({
         classification: 'mistake',
@@ -254,7 +251,7 @@ describe('composeComment — good moves (purpose)', () => {
         ],
       }),
     );
-    expect(c.text).toContain('To be fair, Qf6 is a quiet move — the hardest kind to spot.');
+    expect(c.text).toBe('Qf6 would have set up a direct mating threat.');
     expect(c.more).toBeNull(); // context fact never leaks into "more"
   });
 

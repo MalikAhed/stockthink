@@ -6,7 +6,7 @@
 import { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { parsePgn, parseComment, startingPosition, type PgnNodeData } from 'chessops/pgn';
-import { makeSan, parseSan } from 'chessops/san';
+import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 
 export interface Ply {
@@ -64,9 +64,8 @@ export function parseGame(pgn: string): ParsedGame {
     ply++;
     const color = pos.turn;
     const moveNumber = pos.fullmoves;
-    const fenBefore = makeFen(pos.toSetup());
-    const san = makeSan(pos, move); // normalized SAN (adds +/# consistently)
-    pos.play(move);
+    const fenBefore = fens[fens.length - 1];
+    const san = makeSanAndPlay(pos, move); // normalized SAN (adds +/# consistently)
     const fenAfter = makeFen(pos.toSetup());
     plies.push({
       ply,

@@ -14,6 +14,7 @@ import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, makeUci, opposite, parseUci } from 'chessops/util';
 import type { EvalScore } from '../analysis/winprob';
 import { winPercent } from '../analysis/winprob';
+import { compareBranches, sameCapture } from './contrast';
 import { avoidsMate, doubleAttack, sacrificeMate } from './continuation';
 import { attackersTo, attacks, isInBadSpot, PIECE_VALUES } from './board';
 import {
@@ -41,6 +42,7 @@ import {
   materialDiff,
   pinsCreatedEx,
   pinsHeld,
+  seeCapture,
   seeSquare,
 } from './primitives';
 import { positionalPurposes, positionalRegressions, undevelopedMinors } from './positional';
@@ -64,6 +66,8 @@ export interface AnnotateContext {
   lines: EngineLineInput[];
   /** Best-line UCIs from the position AFTER the move (opponent's refutation). */
   replyPv?: string[];
+  /** Engine search after best and the same reply, prefixed by those two moves. */
+  defenseLine?: EngineLineInput;
 }
 
 /** winDrop (mover POV, win%) at which "missed X" / refutation facts apply. */
@@ -242,7 +246,7 @@ function forkConfirmed(
 ): boolean {
   if (!pv?.length) return true;
   const reply = parseUci(pv[0]) as NormalMove | undefined;
-  if (!reply || !after.isLegal(reply)) return true;
+  if (!reply || !after.isLegal(reply)) return false;
   if (reply.to === forker) return true;
   const probe = play(after, reply);
   const next = pv[1] ? (parseUci(pv[1]) as NormalMove | undefined) : undefined;
@@ -272,7 +276,7 @@ function tempoConfirmed(
 ): boolean {
   if (!pv?.length) return true;
   const reply = parseUci(pv[0]) as NormalMove | undefined;
-  if (!reply || !after.isLegal(reply)) return true;
+  if (!reply || !after.isLegal(reply)) return false;
   if (reply.from === target || reply.to === attacker) return true;
   if (between(attacker, target).has(reply.to)) return true;
   const probe = play(after, reply);
@@ -465,13 +469,20 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
       firstMove: replyMove && after.isLegal(replyMove) ? sanMove(after, replyMove) : null,
     });
 
+  // Do not revive a misleading "hang" through the older single-board
+  // detectors when the better move concedes the exact same exchange.
+  const candidate = ctx.winDrop >= 5 && ctx.bestUci && ctx.bestUci !== playedUci
+    ? parseUci(ctx.bestUci) : undefined;
+  const shared = replyMove && candidate && 'from' in candidate && before.isLegal(candidate) &&
+    sameCapture(after, play(before, candidate), replyMove);
+  const pickedUp = materialDiff(after.board, mover) - materialDiff(before.board, mover);
   const hung = hangsPieces(before, move);
   for (const sq of hung) {
     const capMove =
       replyMove && replyMove.to === sq && after.isLegal(replyMove)
         ? replyMove
         : cheapestLegalCapture(after, sq);
-    if (!capMove) continue;
+    if (!capMove || (shared && replyMove?.to === sq) || seeCapture(after, capMove) <= pickedUp) continue;
     facts.push({ kind: 'hangs_piece', piece: pieceOn(after, sq), capture: sanMove(after, capMove) });
   }
 
@@ -486,9 +497,9 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
       victim.color === mover &&
       victim.role !== 'king' &&
       sq !== move.to &&
-      !hung.includes(sq) &&
+      !shared && !hung.includes(sq) &&
       isInBadSpot(before.board, sq) &&
-      seeSquare(after, sq) > 0
+      seeCapture(after, replyMove) > pickedUp
     )
       facts.push({ kind: 'ignores_threat', piece: pieceOn(after, sq), capture: sanMove(after, replyMove) });
   }
@@ -545,7 +556,7 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
   const hasConcreteBad = facts.some(
     f => f.kind === 'hangs_piece' || f.kind === 'allows_mate' || f.kind === 'allows_fork',
   );
-  if (!hasConcreteBad && ctx.winDrop >= MISS_GATE && ctx.replyPv?.length) {
+  if (!shared && !hasConcreteBad && ctx.winDrop >= MISS_GATE && ctx.replyPv?.length) {
     const ref = refutationWalk(before, after, ctx.replyPv, mover);
     if (ref) facts.push(ref);
   }
@@ -575,6 +586,8 @@ export function annotateMove(before: Chess, move: NormalMove, ctx: AnnotateConte
     const best = parseUci(ctx.bestUci) as NormalMove | undefined;
     if (best && before.isLegal(best)) {
       const bestSan = sanMove(before, best);
+      const contrast = compareBranches(before, move, best, ctx);
+      if (contrast) facts.push(contrast);
       const missedMate = mateFor(mover, ctx.lines[0]?.eval ?? ctx.evalBefore);
       if (ctx.winDrop >= MISS_GATE && missedMate !== null)
         facts.push({ kind: 'missed_mate', mateIn: missedMate, move: bestSan });
@@ -795,7 +808,11 @@ function refutationWalk(
   for (const uci of replyPv.slice(0, REFUTATION_PLIES)) {
     const m = parseUci(uci);
     if (!m || !('from' in m) || !probe.isLegal(m) || probe.isEnd()) return null;
-    const victim = probe.board.get(m.to);
+    // On en passant the victim is behind the destination. A later
+    // recapture, if any, still targets the capturing pawn on m.to.
+    const victim = m.to === probe.epSquare && probe.board.get(m.from)?.role === 'pawn'
+      ? probe.board.get(m.to + (probe.turn === 'white' ? -8 : 8))
+      : probe.board.get(m.to);
     lastCapture = victim && victim.color !== probe.turn ? m.to : undefined;
     if (victim && probe.turn !== mover && victim.color === mover) lossRole = victim.role;
     moves.push(sanMove(probe, m));

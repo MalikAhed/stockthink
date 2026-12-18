@@ -1,6 +1,7 @@
 /** Browser-side orchestration: PGN → local Stockfish workers → game review. */
 import { parseGame } from './analysis/pgn';
 import { checksToVerify } from './analysis/refine';
+import { defenseProbes, optionalDefense } from './analysis/defense';
 import type { GameReport, MoveReport } from './analysis/report';
 import { WorkerTransport } from './engine/engine';
 import { EnginePool } from './engine/pool';
@@ -63,7 +64,14 @@ export async function analyzeGame(
         });
       }
     }
-    const report = await buildInteractiveReport(game, analyses, signal);
+    const probes = defenseProbes(game, analyses);
+    const evidence = probes.length
+      ? await optionalDefense(pool.analyzeAll(
+          probes.map(p => p.fen), { nodes: Math.min(150_000, TIER_NODES[tier]) }, undefined, signal,
+        ), signal)
+      : undefined;
+    const defenses = evidence && new Map(evidence.map((result, i) => [probes[i].index, result]));
+    const report = await buildInteractiveReport(game, analyses, signal, defenses);
     onProgress(game.fens.length, game.fens.length);
     return { ...report, initialFen: game.initialFen };
   } finally {

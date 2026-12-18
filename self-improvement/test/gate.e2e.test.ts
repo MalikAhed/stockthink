@@ -5,7 +5,9 @@
  *
  * Run with: npx vitest run test/gate.e2e.test.ts
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseGame } from '@backend/analysis/pgn';
 import { buildReport, type GameReport } from '@backend/analysis/report';
 import { composeComment } from '@backend/compose/compose';
@@ -35,6 +37,9 @@ const EVAL_SPEAK =
 const PV_DUMP = /(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?\s+){3,}/;
 
 let enginePath: string;
+afterAll(() => {
+  if (enginePath) rmSync(dirname(enginePath), { recursive: true, force: true });
+});
 beforeAll(() => {
   enginePath = setupEngineFiles();
 });
@@ -107,6 +112,9 @@ describe('V2 quality gate (real engine)', () => {
       // 5. Nxf7?? must be classified as a serious error
       const nxf7 = report.moves.find(m => m.san === 'Nxf7')!;
       expect(['mistake', 'blunder', 'miss']).toContain(nxf7.classification);
+      const explanation = composeComment(nxf7);
+      expect(explanation.reason).toContain('Qxg2');
+      expect(explanation.alternative).toMatch(/Bxf7\+.*check/);
     },
     600_000,
   );

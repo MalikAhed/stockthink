@@ -6,18 +6,21 @@ import type { PositionAnalysis } from '../engine/engine';
 import type { ParsedGame, Ply } from './pgn';
 import { winPercentDrop } from './winprob';
 
-/** Fast reviews can spend up to two extra standard searches on checks that
- * appear to lose a large advantage. Checks with a forced mating reply are
- * already conclusive and do not need a second search. */
+/** Spend at most two standard searches on suspect Quick verdicts. Look for
+ * checks that seem to lose and for the same move scored very differently
+ * before and after playing it. A forced mating reply needs no extra search. */
 export function checksToVerify(game: ParsedGame, analyses: PositionAnalysis[]): number[] {
   const candidates: { index: number; drop: number }[] = [];
   game.plies.forEach((ply, index) => {
     const before = analyses[index].lines[0];
     const after = analyses[index + 1].lines[0];
-    if (!ply.san.endsWith('+') || !before || !after || before.pvUci[0] === ply.uci) return;
-    if (after.eval.mate !== undefined) return;
+    if (!before || !after || after.eval.mate !== undefined) return;
     const drop = winPercentDrop(ply.color, before.eval, after.eval);
-    if (drop > 10) candidates.push({ index, drop });
+    if (drop <= 10) return;
+    const played = analyses[index].lines.find(line => line.pvUci[0] === ply.uci);
+    const disputedCheck = ply.san.endsWith('+') && played !== before;
+    const refuted = played && winPercentDrop(ply.color, played.eval, after.eval) > 10;
+    if (disputedCheck || refuted) candidates.push({ index, drop });
   });
   return candidates.sort((a, b) => b.drop - a.drop).slice(0, 2).map(c => c.index);
 }

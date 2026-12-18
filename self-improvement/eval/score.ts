@@ -18,7 +18,7 @@
  *   npm run eval -- --explain ID  one case, full facts/lines/checks, no writes
  *   npm run eval -- --tests N/M   record the suite pass rate in the METRICS row
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Chess } from 'chessops/chess';
@@ -295,6 +295,7 @@ async function main(): Promise<void> {
     }
   } finally {
     pool.dispose();
+    rmSync(dirname(enginePath), { recursive: true, force: true });
   }
 
   if (explainId) return;

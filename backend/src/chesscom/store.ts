@@ -18,9 +18,9 @@ interface CachedReport {
   report: AnnotatedReport;
 }
 
-// The second generation stores legal reply lines and corrected terminal scores.
+// Version three adds reply comparisons and updates the game accuracy model.
 // Incompatible entries age out through the ordinary size-based eviction policy.
-const REPORT_VERSION = 'v2:';
+const REPORT_VERSION = 'v3:';
 export const reportKey = (uuid: string, tier: Tier): string => `${REPORT_VERSION}${uuid}:${tier}`;
 
 const memory = new Map<string, CachedReport>();
